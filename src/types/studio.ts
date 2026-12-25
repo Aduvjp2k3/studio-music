@@ -2,7 +2,7 @@ export type NavTab = 'deck' | 'vault' | 'downloader' | 'fx' | 'settings';
 
 export type VisualizerMode = 'vinyl' | 'oscilloscope' | 'spectrum3d' | 'orbital';
 
-export type TrackSourceType = 'demo' | 'youtube' | 'soundcloud' | 'direct' | 'upload';
+export type TrackSourceType = 'demo' | 'youtube' | 'soundcloud' | 'direct' | 'upload' | 'device';
 
 export type VaultFilter = 'All' | 'MP3s' | 'Favorites';
 
@@ -32,6 +32,12 @@ export interface StudioTrack {
   sizeBytes?: number;
   favorite: boolean;
   createdAt: string;
+  /** Native Android MediaStore content:// URI for Scoped Storage fallback playback */
+  deviceContentUri?: string;
+  /** Source folder name on device (e.g. 'Download', 'Music') */
+  folder?: string;
+  /** Audio MIME type (e.g. 'audio/mpeg') */
+  mimeType?: string;
   /** Built-in procedural demo groove preset index (0..3) when audioUrl is absent */
   demoPreset?: number;
   /** Normalized waveform peak array (0.08..1.0) for interactive scrubber */

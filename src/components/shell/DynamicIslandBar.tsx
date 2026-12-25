@@ -7,7 +7,9 @@ import {
   ClipboardPaste,
   Disc3,
   Download,
+  FolderSearch,
   Heart,
+  Loader2,
   Maximize2,
   Pause,
   Play,
@@ -60,6 +62,8 @@ export const DynamicIslandBar: React.FC = () => {
     unreadNotificationsCount,
     markAllNotificationsRead,
     markNotificationRead,
+    isScanningDevice,
+    scanDeviceMusic,
   } = useStudio();
 
   const [expanded, setExpanded] = useState(false);
@@ -172,7 +176,11 @@ export const DynamicIslandBar: React.FC = () => {
         className="mx-auto flex h-[44px] min-w-0 flex-1 max-w-[268px] cursor-pointer items-center justify-between gap-2 rounded-full border border-white/10 bg-[#0A0A0B] pr-2 pl-2 text-white shadow-[0_10px_28px_rgba(0,0,0,0.28)] select-none sm:max-w-[320px]"
       >
         {/* Left Island Status Orb / Cover Art */}
-        {activeJob ? (
+        {isScanningDevice ? (
+          <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#FF5D0A]/25 text-[#FF6A1A] shadow-[0_0_14px_rgba(255,93,10,0.45)]">
+            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+          </span>
+        ) : activeJob ? (
           <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#FF5D0A]/20 text-[#FF6A1A]">
             <Download className="h-3.5 w-3.5 animate-pulse" />
           </span>
@@ -193,7 +201,11 @@ export const DynamicIslandBar: React.FC = () => {
 
         {/* Center Compact Status / Track Title */}
         <div className="min-w-0 flex-1 text-left">
-          {activeJob ? (
+          {isScanningDevice ? (
+            <div className="truncate text-[12px] font-semibold tracking-[-0.01em] text-[#FF8A4C]">
+              Scanning device MP3s...
+            </div>
+          ) : activeJob ? (
             <div className="flex items-center gap-1.5">
               <span className="truncate text-[12px] font-semibold tracking-[-0.01em] text-white tabular-nums">
                 Downloading {Math.round(activeJob.progress)}%
@@ -580,15 +592,28 @@ export const DynamicIslandBar: React.FC = () => {
                     Ready for Your Music
                   </h3>
                   <p className="mt-0.5 text-xs text-white/55">
-                    Upload local MP3 / WAV files or paste an audio link to spin right away.
+                    Scan MP3s already on your device, upload audio files, or paste a link.
                   </p>
-                  <div className="mt-4 grid grid-cols-2 gap-2.5">
+                  <button
+                    type="button"
+                    disabled={isScanningDevice}
+                    onClick={() => void scanDeviceMusic()}
+                    className="mt-4 flex h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-full bg-[#FF5D0A] px-4 text-xs font-bold text-white shadow-[0_8px_20px_rgba(255,93,10,0.38)] transition hover:bg-[#FF6A1A] disabled:opacity-65"
+                  >
+                    {isScanningDevice ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : (
+                      <FolderSearch className="h-4 w-4" />
+                    )}
+                    <span>{isScanningDevice ? 'Scanning Device MP3s...' : 'Scan Device MP3s'}</span>
+                  </button>
+                  <div className="mt-2.5 grid grid-cols-2 gap-2.5">
                     <button
                       type="button"
                       onClick={() => fileInputRef.current?.click()}
-                      className="flex h-11 cursor-pointer items-center justify-center gap-1.5 rounded-full bg-[#FF5D0A] px-4 text-xs font-bold text-white shadow-[0_8px_20px_rgba(255,93,10,0.35)] transition hover:bg-[#FF6A1A]"
+                      className="flex h-10 cursor-pointer items-center justify-center gap-1.5 rounded-full border border-white/12 bg-white/[0.08] px-4 text-xs font-semibold text-white transition hover:bg-white/15"
                     >
-                      <Upload className="h-3.5 w-3.5" />
+                      <Upload className="h-3.5 w-3.5 text-[#FF6A1A]" />
                       <span>Upload MP3</span>
                     </button>
                     <button
@@ -596,7 +621,7 @@ export const DynamicIslandBar: React.FC = () => {
                       onClick={() => {
                         void pasteFromClipboard();
                       }}
-                      className="flex h-11 cursor-pointer items-center justify-center gap-1.5 rounded-full border border-white/12 bg-white/[0.08] px-4 text-xs font-semibold text-white transition hover:bg-white/15"
+                      className="flex h-10 cursor-pointer items-center justify-center gap-1.5 rounded-full border border-white/12 bg-white/[0.08] px-4 text-xs font-semibold text-white transition hover:bg-white/15"
                     >
                       <ClipboardPaste className="h-3.5 w-3.5 text-[#FF6A1A]" />
                       <span>Paste Link</span>

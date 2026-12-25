@@ -38,8 +38,61 @@ import {
   updateLocalVaultTrack,
   type StoredLocalTrack,
 } from '../utils/localVaultDb';
+import {
+  isNativeAndroid,
+  resolveDeviceTrackBlobUrl,
+  scanBrowserFolderAudio,
+  scanNativeDeviceAudio,
+} from '../utils/deviceScanner';
 
 const SETTINGS_STORAGE_KEY = 'studio.settings.v1';
+const DEVICE_TRACKS_STORAGE_KEY = 'studio.deviceTracks.v1';
+
+function loadStoredDeviceTracks(): StudioTrack[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = window.localStorage.getItem(DEVICE_TRACKS_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter((t): t is StudioTrack => Boolean(t && typeof t.id === 'string'))
+      .map((t) => ({
+        ...t,
+        sourceType: 'device' as const,
+        coverUrl: t.coverUrl ? t.coverUrl.replace(/^\/assets\//, './assets/') : DEFAULT_COVER_URL,
+        // Drop any stale blob: URLs from a prior app launch so ContentResolver refreshes cleanly if needed
+        audioUrl: t.audioUrl?.startsWith('blob:') ? undefined : t.audioUrl,
+        downloadUrl: t.downloadUrl?.startsWith('blob:') ? undefined : t.downloadUrl,
+        peaks:
+          Array.isArray(t.peaks) && t.peaks.length > 0
+            ? t.peaks
+            : generateWaveformPeaks(t.id || t.title, 72),
+      }));
+  } catch {
+    return [];
+  }
+}
+
+function saveStoredDeviceTracks(allTracks: StudioTrack[]): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const deviceOnly = allTracks
+      .filter((t) => t.sourceType === 'device')
+      .map((t) => ({
+        ...t,
+        audioUrl: t.audioUrl?.startsWith('blob:') ? undefined : t.audioUrl,
+        downloadUrl: t.downloadUrl?.startsWith('blob:') ? undefined : t.downloadUrl,
+      }));
+    if (deviceOnly.length === 0) {
+      window.localStorage.removeItem(DEVICE_TRACKS_STORAGE_KEY);
+    } else {
+      window.localStorage.setItem(DEVICE_TRACKS_STORAGE_KEY, JSON.stringify(deviceOnly));
+    }
+  } catch {
+    // Ignore storage write errors
+  }
+}
 
 interface BeforeInstallPromptEvent extends Event {
   readonly platforms: string[];
@@ -139,6 +192,10 @@ export interface StudioContextValue {
   deleteTrack: (trackId: string) => Promise<void>;
   toggleFavorite: (trackId: string) => Promise<void>;
   uploadLocalFiles: (files: FileList | File[]) => Promise<void>;
+
+  // Device MP3 Scanner (Native Android MediaStore / Browser Folder Picker)
+  isScanningDevice: boolean;
+  scanDeviceMusic: () => Promise<void>;
 
   // Global Track Right-Click / Touch Context Menu
   trackContextMenu: TrackContextMenuState | null;
@@ -308,17 +365,22 @@ function hydrateStoredLocalTrack(rec: StoredLocalTrack): StudioTrack {
 }
 
 export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  // IndexedDB track IDs for local persistence
+  // IndexedDB track IDs & Scoped Storage fallback tracking
   const localVaultIdsRef = useRef<Set<string>>(new Set());
+  const resolvedDeviceBlobsRef = useRef<Set<string>>(new Set());
 
   // Navigation
   const [activeTab, setActiveTab] = useState<NavTab>('deck');
 
-  // Vault tracks — starts 100% empty until user uploads/downloads or IndexedDB/backend hydrates
-  const [tracks, setTracks] = useState<StudioTrack[]>([]);
-  const [currentTrackId, setCurrentTrackId] = useState<string | null>(null);
+  // Vault tracks — starts 100% clean (plus any persisted scanned device tracks)
+  const [tracks, setTracks] = useState<StudioTrack[]>(() => loadStoredDeviceTracks());
+  const [currentTrackId, setCurrentTrackId] = useState<string | null>(() => {
+    const stored = loadStoredDeviceTracks();
+    return stored[0]?.id ?? null;
+  });
   const [vaultSearch, setVaultSearch] = useState('');
   const [vaultFilter, setVaultFilter] = useState<VaultFilter>('All');
+  const [isScanningDevice, setIsScanningDevice] = useState(false);
 
   // Global Track Right-Click / Touch Context Menu
   const [trackContextMenu, setTrackContextMenu] = useState<TrackContextMenuState | null>(null);
@@ -521,8 +583,13 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     };
   }, [trackContextMenu]);
 
-  // Subscribe to audioEngine playback state
+  // Subscribe to audioEngine playback state & hydrate any stored device track on mount
   useEffect(() => {
+    const initialTrack = tracksRef.current[0];
+    if (initialTrack) {
+      setDuration(initialTrack.duration);
+      audioEngine.loadTrack(initialTrack, false);
+    }
     const unsubState = audioEngine.subscribe((snap) => {
       setIsPlaying(snap.isPlaying);
       setCurrentTime(snap.currentTime);
@@ -535,6 +602,40 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       pollTimersRef.current.clear();
     };
   }, []);
+
+  // Scoped-Storage Android playback resilience: fallback to ContentResolver Blob URL if file path fails
+  const hydrateAndPlayDeviceTrack = useCallback(async (track: StudioTrack, autoPlay: boolean) => {
+    if (
+      track.sourceType !== 'device' ||
+      !track.deviceContentUri ||
+      resolvedDeviceBlobsRef.current.has(track.id)
+    ) {
+      return false;
+    }
+    resolvedDeviceBlobsRef.current.add(track.id);
+    const blobUrl = await resolveDeviceTrackBlobUrl(track.deviceContentUri, track.mimeType);
+    if (!blobUrl) return false;
+
+    const updated: StudioTrack = {
+      ...track,
+      audioUrl: blobUrl,
+      downloadUrl: blobUrl,
+    };
+    setTracks((prev) => prev.map((t) => (t.id === track.id ? updated : t)));
+    if (currentTrackIdRef.current === track.id) {
+      audioEngine.loadTrack(updated, autoPlay);
+    }
+    return true;
+  }, []);
+
+  useEffect(() => {
+    return audioEngine.onMediaError((failedTrackId) => {
+      const target = tracksRef.current.find((t) => t.id === failedTrackId);
+      if (target && target.sourceType === 'device' && target.deviceContentUri) {
+        void hydrateAndPlayDeviceTrack(target, true);
+      }
+    });
+  }, [hydrateAndPlayDeviceTrack]);
 
   // Sync DSP, volume, mute, loop pins to audioEngine
   useEffect(() => {
@@ -553,16 +654,25 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     audioEngine.setLoop(loopA, loopB);
   }, [loopA, loopB]);
 
-  const selectTrack = useCallback((trackId: string, autoPlay = true) => {
-    const found = tracksRef.current.find((t) => t.id === trackId);
-    if (!found) return;
-    setCurrentTrackId(found.id);
-    setLoopAState(null);
-    setLoopBState(null);
-    setCurrentTime(0);
-    setDuration(found.duration);
-    audioEngine.loadTrack(found, autoPlay);
-  }, []);
+  const selectTrack = useCallback(
+    (trackId: string, autoPlay = true) => {
+      const found = tracksRef.current.find((t) => t.id === trackId);
+      if (!found) return;
+      setCurrentTrackId(found.id);
+      setLoopAState(null);
+      setLoopBState(null);
+      setCurrentTime(0);
+      setDuration(found.duration);
+
+      if (found.sourceType === 'device' && !found.audioUrl && found.deviceContentUri) {
+        void hydrateAndPlayDeviceTrack(found, autoPlay);
+        return;
+      }
+
+      audioEngine.loadTrack(found, autoPlay);
+    },
+    [hydrateAndPlayDeviceTrack],
+  );
 
   const playNext = useCallback(() => {
     const list = tracksRef.current;
@@ -768,14 +878,15 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           mapBackendTrack(item, apiBase),
         );
         setTracks((prev) => {
-          const browserVault = prev.filter(
+          const browserAndDeviceVault = prev.filter(
             (t) =>
+              t.sourceType === 'device' ||
               localVaultIdsRef.current.has(t.id) ||
               (t.sourceType === 'upload' && t.audioUrl?.startsWith('blob:')),
           );
           const seen = new Set<string>();
           const merged: StudioTrack[] = [];
-          for (const t of [...persisted, ...browserVault]) {
+          for (const t of [...persisted, ...browserAndDeviceVault]) {
             if (!seen.has(t.id)) {
               seen.add(t.id);
               merged.push(t);
@@ -1235,6 +1346,109 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     [addNotification, pushToast],
   );
 
+  // Scan Device MP3s: Native Android MediaStore inside APK, or Folder/File picker in browsers
+  const scanDeviceMusic = useCallback(async () => {
+    if (isScanningDevice) return;
+    setIsScanningDevice(true);
+
+    try {
+      if (isNativeAndroid()) {
+        const scanned = await scanNativeDeviceAudio();
+        if (scanned.length === 0) {
+          pushToast('No MP3 or audio files found on your device storage', 'info');
+          return;
+        }
+
+        const existingIds = new Set(tracksRef.current.map((t) => t.id));
+        const existingFingerprints = new Set(
+          tracksRef.current.map(
+            (t) => `${t.title.trim().toLowerCase()}::${t.sizeBytes ?? 0}`,
+          ),
+        );
+
+        const newlyAdded = scanned.filter((item) => {
+          const fp = `${item.title.trim().toLowerCase()}::${item.sizeBytes ?? 0}`;
+          return !existingIds.has(item.id) && !existingFingerprints.has(fp);
+        });
+
+        if (newlyAdded.length === 0) {
+          pushToast(
+            `Found ${scanned.length} audio files — all are already in Your Vault`,
+            'info',
+          );
+          return;
+        }
+
+        const merged = [...newlyAdded, ...tracksRef.current];
+        setTracks(merged);
+        saveStoredDeviceTracks(merged);
+
+        if (!currentTrackIdRef.current && newlyAdded[0]) {
+          setCurrentTrackId(newlyAdded[0].id);
+          setDuration(newlyAdded[0].duration);
+          audioEngine.loadTrack(newlyAdded[0], false);
+        }
+
+        addNotification({
+          title: `Scanned ${scanned.length} Device Audio Files`,
+          description: `Added ${newlyAdded.length} new tracks from phone storage into Your Vault.`,
+          type: 'upload',
+          trackId: newlyAdded[0]?.id,
+        });
+        pushToast(
+          `Found ${scanned.length} audio files — added ${newlyAdded.length} tracks to Your Vault`,
+          'success',
+        );
+        return;
+      }
+
+      // Web / PWA fallback: Directory Picker on desktop Chrome/Edge, multi-file audio picker on mobile web
+      const files = await scanBrowserFolderAudio();
+      if (files.length === 0) {
+        return;
+      }
+
+      const existingFingerprints = new Set(
+        tracksRef.current.map(
+          (t) => `${t.title.trim().toLowerCase()}::${t.sizeBytes ?? 0}`,
+        ),
+      );
+
+      const newFiles = files.filter((f) => {
+        const baseTitle = f.name
+          .replace(/\.[^.]+$/, '')
+          .replace(/[_-]+/g, ' ')
+          .trim()
+          .toLowerCase();
+        return !existingFingerprints.has(`${baseTitle}::${f.size}`);
+      });
+
+      if (newFiles.length === 0) {
+        pushToast(
+          `Found ${files.length} audio files — all are already in Your Vault`,
+          'info',
+        );
+        return;
+      }
+
+      await uploadLocalFiles(newFiles);
+      if (files.length > 1) {
+        pushToast(
+          `Found ${files.length} audio files — added ${newFiles.length} tracks to Your Vault`,
+          'success',
+        );
+      }
+    } catch (err) {
+      const msg =
+        err instanceof Error && err.message
+          ? err.message
+          : 'Could not scan device MP3s — check audio storage permissions.';
+      pushToast(msg, 'warning');
+    } finally {
+      setIsScanningDevice(false);
+    }
+  }, [addNotification, isScanningDevice, pushToast, uploadLocalFiles]);
+
   // Universal deleteTrack — removes ANY user track cleanly
   const deleteTrack = useCallback(
     async (trackId: string) => {
@@ -1243,7 +1457,12 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
       setTrackContextMenu((prev) => (prev?.trackId === trackId ? null : prev));
 
-      if (localVaultIdsRef.current.has(target.id) || target.audioUrl?.startsWith('blob:')) {
+      if (target.sourceType === 'device') {
+        resolvedDeviceBlobsRef.current.delete(target.id);
+        if (target.audioUrl?.startsWith('blob:')) {
+          URL.revokeObjectURL(target.audioUrl);
+        }
+      } else if (localVaultIdsRef.current.has(target.id) || target.audioUrl?.startsWith('blob:')) {
         localVaultIdsRef.current.delete(target.id);
         if (target.audioUrl?.startsWith('blob:')) {
           URL.revokeObjectURL(target.audioUrl);
@@ -1267,6 +1486,9 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       const prevIndex = tracksRef.current.findIndex((t) => t.id === trackId);
       const remaining = tracksRef.current.filter((t) => t.id !== trackId);
       setTracks(remaining);
+      if (target.sourceType === 'device') {
+        saveStoredDeviceTracks(remaining);
+      }
 
       setDownloadJobs((prev) => prev.filter((j) => j.track?.id !== trackId));
 
@@ -1300,9 +1522,15 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     if (!target) return;
     const nextFav = !target.favorite;
 
-    setTracks((prev) =>
-      prev.map((t) => (t.id === trackId ? { ...t, favorite: nextFav } : t)),
+    const updated = tracksRef.current.map((t) =>
+      t.id === trackId ? { ...t, favorite: nextFav } : t,
     );
+    setTracks(updated);
+
+    if (target.sourceType === 'device') {
+      saveStoredDeviceTracks(updated);
+      return;
+    }
 
     if (localVaultIdsRef.current.has(trackId)) {
       await updateLocalVaultTrack(trackId, { favorite: nextFav });
@@ -1458,6 +1686,9 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     deleteTrack,
     toggleFavorite,
     uploadLocalFiles,
+
+    isScanningDevice,
+    scanDeviceMusic,
 
     trackContextMenu,
     openTrackContextMenu,

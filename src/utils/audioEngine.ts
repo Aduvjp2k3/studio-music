@@ -22,6 +22,7 @@ export interface AudioEngineStateSnapshot {
 
 type StateListener = (snapshot: AudioEngineStateSnapshot) => void;
 type EndedListener = () => void;
+type MediaErrorListener = (trackId: string) => void;
 
 interface DemoGroovePreset {
   bpm: number;
@@ -213,6 +214,7 @@ class StudioDspAudioEngine {
 
   private stateListeners = new Set<StateListener>();
   private endedListeners = new Set<EndedListener>();
+  private mediaErrorListeners = new Set<MediaErrorListener>();
 
   constructor() {
     this.wave.fill(128);
@@ -249,6 +251,12 @@ class StudioDspAudioEngine {
         this.applyCrackleGain();
         this.emitState();
         this.fireEnded();
+      });
+
+      el.addEventListener('error', () => {
+        if (this.mode !== 'media' || !this.trackId) return;
+        const failedId = this.trackId;
+        this.mediaErrorListeners.forEach((fn) => fn(failedId));
       });
 
       this.mediaEl = el;
@@ -885,6 +893,13 @@ class StudioDspAudioEngine {
     this.endedListeners.add(listener);
     return () => {
       this.endedListeners.delete(listener);
+    };
+  }
+
+  public onMediaError(listener: MediaErrorListener): () => void {
+    this.mediaErrorListeners.add(listener);
+    return () => {
+      this.mediaErrorListeners.delete(listener);
     };
   }
 

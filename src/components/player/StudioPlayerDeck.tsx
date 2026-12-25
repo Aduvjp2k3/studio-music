@@ -3,7 +3,9 @@ import {
   ClipboardPaste,
   Disc3,
   Download,
+  FolderSearch,
   Heart,
+  Loader2,
   Maximize2,
   MoreVertical,
   Pause,
@@ -31,6 +33,7 @@ const SOURCE_BADGE: Record<TrackSourceType, { label: string; accent: string }> =
   soundcloud: { label: 'SC MP3', accent: 'border-orange-400/40 bg-orange-500/15 text-orange-300' },
   direct: { label: 'DIRECT MP3', accent: 'border-emerald-400/35 bg-emerald-500/15 text-emerald-300' },
   upload: { label: 'LOCAL AUDIO', accent: 'border-sky-400/35 bg-sky-500/15 text-sky-300' },
+  device: { label: 'DEVICE MP3', accent: 'border-amber-400/40 bg-amber-500/16 text-amber-300' },
 };
 
 const LED_COUNT = 12;
@@ -143,6 +146,8 @@ export const StudioPlayerDeck: React.FC = () => {
     openTrackContextMenu,
     pasteFromClipboard,
     uploadLocalFiles,
+    isScanningDevice,
+    scanDeviceMusic,
   } = useStudio();
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -409,27 +414,40 @@ export const StudioPlayerDeck: React.FC = () => {
             <div className="flex h-11 w-11 items-center justify-center rounded-full border border-[#FF5D0A]/40 bg-[#121216]/90 text-[#FF5D0A] shadow-[0_0_24px_rgba(255,93,10,0.28)]">
               <Disc3 className="h-5 w-5" />
             </div>
-            <div className="max-w-[260px] sm:max-w-none">
+            <div className="max-w-[270px] sm:max-w-none">
               <p className="font-display text-[15px] font-bold tracking-tight text-white sm:text-[16px]">
                 Ready for Your Music
               </p>
               <p className="mt-0.5 text-[11.5px] leading-snug text-white/55">
-                Upload local MP3 / WAV audio or paste a link to spin
+                Scan MP3s on your device, upload files, or paste a link
               </p>
             </div>
             <div className="mt-0.5 flex flex-wrap items-center justify-center gap-2">
               <button
                 type="button"
-                onClick={() => fileInputRef.current?.click()}
-                className="inline-flex min-h-[38px] cursor-pointer items-center gap-1.5 rounded-full bg-gradient-to-b from-[#FF6E24] to-[#E84900] px-4 py-1.5 text-[12px] font-semibold text-white shadow-[0_6px_20px_rgba(255,93,10,0.42)] transition hover:brightness-105 active:scale-95"
+                disabled={isScanningDevice}
+                onClick={() => void scanDeviceMusic()}
+                className="inline-flex min-h-[38px] cursor-pointer items-center gap-1.5 rounded-full bg-gradient-to-b from-[#FF6E24] to-[#E84900] px-4 py-1.5 text-[12px] font-semibold text-white shadow-[0_6px_20px_rgba(255,93,10,0.42)] transition hover:brightness-105 active:scale-95 disabled:cursor-wait disabled:opacity-80"
               >
-                <Upload className="h-3.5 w-3.5" />
-                <span>Upload MP3 / Audio</span>
+                {isScanningDevice ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <FolderSearch className="h-3.5 w-3.5" />
+                )}
+                <span>{isScanningDevice ? 'Scanning...' : 'Scan Device MP3s'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => fileInputRef.current?.click()}
+                className="inline-flex min-h-[38px] cursor-pointer items-center gap-1.5 rounded-full border border-white/15 bg-white/[0.08] px-3.5 py-1.5 text-[12px] font-semibold text-white/90 backdrop-blur-md transition hover:border-white/25 hover:bg-white/14 active:scale-95"
+              >
+                <Upload className="h-3.5 w-3.5 text-[#FF8C42]" />
+                <span>Upload Files</span>
               </button>
               <button
                 type="button"
                 onClick={() => void pasteFromClipboard()}
-                className="inline-flex min-h-[38px] cursor-pointer items-center gap-1.5 rounded-full border border-white/15 bg-white/[0.08] px-4 py-1.5 text-[12px] font-semibold text-white/90 backdrop-blur-md transition hover:border-white/25 hover:bg-white/14 active:scale-95"
+                className="inline-flex min-h-[38px] cursor-pointer items-center gap-1.5 rounded-full border border-white/15 bg-white/[0.08] px-3.5 py-1.5 text-[12px] font-semibold text-white/90 backdrop-blur-md transition hover:border-white/25 hover:bg-white/14 active:scale-95"
               >
                 <ClipboardPaste className="h-3.5 w-3.5 text-[#FF8C42]" />
                 <span>Paste Link</span>

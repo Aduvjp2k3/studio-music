@@ -4,6 +4,8 @@ import {
   ChevronDown,
   ClipboardPaste,
   Download,
+  FolderSearch,
+  Loader2,
   Maximize2,
   Plus,
   Smartphone,
@@ -26,6 +28,8 @@ export const StudioHeader: React.FC = () => {
     setActiveTab,
     isStandalonePwa,
     triggerInstallPwa,
+    isScanningDevice,
+    scanDeviceMusic,
   } = useStudio();
 
   const [menuOpen, setMenuOpen] = useState(false);
@@ -203,6 +207,33 @@ export const StudioHeader: React.FC = () => {
                     </div>
                     <div className="truncate text-[10.5px] text-white/50">
                       Download YouTube, SoundCloud, or .mp3
+                    </div>
+                  </div>
+                </button>
+
+                <button
+                  role="menuitem"
+                  type="button"
+                  disabled={isScanningDevice}
+                  onClick={() => {
+                    setMenuOpen(false);
+                    void scanDeviceMusic();
+                  }}
+                  className="flex w-full cursor-pointer items-center gap-3 rounded-[16px] px-2.5 py-2.5 text-left transition hover:bg-white/[0.08] disabled:opacity-60"
+                >
+                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#FF5D0A]/20 text-[#FF6A1A]">
+                    {isScanningDevice ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : (
+                      <FolderSearch className="h-4 w-4" />
+                    )}
+                  </span>
+                  <div className="min-w-0">
+                    <div className="text-[12.5px] font-semibold text-white">
+                      {isScanningDevice ? 'Scanning Device MP3s...' : 'Scan Device MP3s'}
+                    </div>
+                    <div className="truncate text-[10.5px] text-white/50">
+                      Find music already downloaded on device
                     </div>
                   </div>
                 </button>

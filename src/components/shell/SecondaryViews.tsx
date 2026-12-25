@@ -5,8 +5,10 @@ import {
   ClipboardPaste,
   Disc3,
   Download,
+  FolderSearch,
   Globe,
   Heart,
+  Loader2,
   Maximize2,
   MoreVertical,
   Pause,
@@ -44,6 +46,7 @@ const SOURCE_BADGE: Record<StudioTrack['sourceType'], { label: string; style: st
   soundcloud: { label: 'SC MP3', style: 'bg-[#FFF0E8] text-[#E84900]' },
   direct: { label: 'DIRECT', style: 'bg-[#EEF2FF] text-[#3B5BDB]' },
   upload: { label: 'LOCAL', style: 'bg-[#DDF7C8] text-[#357A19]' },
+  device: { label: 'DEVICE', style: 'bg-[#FFF0E8] text-[#FF5D0A]' },
   demo: { label: 'DEMO', style: 'bg-[#F4F4F5] text-[#52525B]' },
 };
 
@@ -79,6 +82,8 @@ const VaultView: React.FC = () => {
     setVaultFilter,
     setActiveTab,
     openTrackContextMenu,
+    isScanningDevice,
+    scanDeviceMusic,
   } = useStudio();
 
   const [sortBy, setSortBy] = useState<'newest' | 'title' | 'bpm' | 'duration'>('newest');
@@ -154,6 +159,20 @@ const VaultView: React.FC = () => {
 
           <button
             type="button"
+            disabled={isScanningDevice}
+            onClick={() => void scanDeviceMusic()}
+            className="inline-flex h-10 cursor-pointer items-center gap-1.5 rounded-full bg-[#0E0E0F] px-3.5 text-xs font-semibold text-white shadow-xs transition hover:bg-[#FF5D0A] disabled:opacity-60 sm:h-9"
+          >
+            {isScanningDevice ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <FolderSearch className="h-3.5 w-3.5 text-[#FF6A1A]" />
+            )}
+            <span>{isScanningDevice ? 'Scanning...' : 'Scan Device MP3s'}</span>
+          </button>
+
+          <button
+            type="button"
             onClick={() => fileInputRef.current?.click()}
             className="inline-flex h-10 cursor-pointer items-center gap-1.5 rounded-full border border-black/[0.06] bg-white px-3.5 text-xs font-semibold text-[#111112] transition hover:bg-[#F4F4F5] sm:h-9"
           >
@@ -210,18 +229,31 @@ const VaultView: React.FC = () => {
               <div className="mt-4 flex flex-wrap items-center justify-center gap-2.5">
                 <button
                   type="button"
-                  onClick={() => fileInputRef.current?.click()}
-                  className="inline-flex h-10 cursor-pointer items-center gap-1.5 rounded-full bg-[#FF5D0A] px-4 text-xs font-semibold text-white shadow-[0_8px_18px_rgba(255,93,10,0.28)] transition hover:bg-[#E84900]"
+                  disabled={isScanningDevice}
+                  onClick={() => void scanDeviceMusic()}
+                  className="inline-flex h-10 cursor-pointer items-center gap-1.5 rounded-full bg-[#FF5D0A] px-4 text-xs font-semibold text-white shadow-[0_8px_18px_rgba(255,93,10,0.28)] transition hover:bg-[#E84900] disabled:opacity-65"
                 >
-                  <Upload className="h-3.5 w-3.5" />
+                  {isScanningDevice ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <FolderSearch className="h-3.5 w-3.5" />
+                  )}
+                  <span>{isScanningDevice ? 'Scanning...' : 'Scan Device MP3s'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  className="inline-flex h-10 cursor-pointer items-center gap-1.5 rounded-full bg-[#0E0E0F] px-4 text-xs font-semibold text-white transition hover:bg-[#1E1E24]"
+                >
+                  <Upload className="h-3.5 w-3.5 text-[#FF6A1A]" />
                   <span>Upload MP3</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => void pasteFromClipboard()}
-                  className="inline-flex h-10 cursor-pointer items-center gap-1.5 rounded-full bg-[#0E0E0F] px-4 text-xs font-semibold text-white transition hover:bg-[#1E1E24]"
+                  className="inline-flex h-10 cursor-pointer items-center gap-1.5 rounded-full border border-black/[0.08] bg-white px-4 text-xs font-semibold text-[#111112] transition hover:border-[#FF5D0A] hover:text-[#FF5D0A]"
                 >
-                  <ClipboardPaste className="h-3.5 w-3.5 text-[#FF6A1A]" />
+                  <ClipboardPaste className="h-3.5 w-3.5 text-[#FF5D0A]" />
                   <span>Paste Link</span>
                 </button>
               </div>
@@ -284,7 +316,7 @@ const VaultView: React.FC = () => {
                   <div className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-[#76767E]">
                     <span className="truncate">{track.artist}</span>
                     <span>·</span>
-                    <span>{track.genre}</span>
+                    <span>{track.folder || track.genre}</span>
                     <span>·</span>
                     <span className="tabular-nums">{formatBytes(track.sizeBytes)}</span>
                   </div>
@@ -755,6 +787,8 @@ const FxMasteringView: React.FC = () => {
     audioEngine,
     setActiveTab,
     openTrackContextMenu,
+    isScanningDevice,
+    scanDeviceMusic,
   } = useStudio();
 
   const spectrumCanvasRef = useRef<HTMLCanvasElement>(null);

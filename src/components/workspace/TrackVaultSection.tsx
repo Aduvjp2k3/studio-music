@@ -5,7 +5,9 @@ import {
   ClipboardPaste,
   Disc3,
   Download,
+  FolderSearch,
   Heart,
+  Loader2,
   MoreVertical,
   Pause,
   Play,
@@ -34,6 +36,10 @@ const SOURCE_BADGE: Record<TrackSourceType, { label: string; className: string }
   upload: {
     label: 'LOCAL',
     className: 'bg-[#EEF2FF] text-[#4338CA]',
+  },
+  device: {
+    label: 'DEVICE',
+    className: 'bg-[#FFF2E6] text-[#C84A00]',
   },
   demo: {
     label: 'DEMO',
@@ -70,6 +76,8 @@ export const TrackVaultSection: React.FC = () => {
     setVaultFilter,
     pasteFromClipboard,
     uploadLocalFiles,
+    isScanningDevice,
+    scanDeviceMusic,
     setActiveTab,
   } = useStudio();
 
@@ -164,6 +172,24 @@ export const TrackVaultSection: React.FC = () => {
           </div>
 
           <div className="flex shrink-0 items-center gap-1">
+            {!(searchOpen || vaultSearch.length > 0) && (
+              <button
+                type="button"
+                disabled={isScanningDevice}
+                onClick={() => void scanDeviceMusic()}
+                aria-label="Scan device for MP3 files"
+                title="Scan device for downloaded MP3s"
+                className="inline-flex h-[30px] shrink-0 cursor-pointer items-center gap-1.5 rounded-full border border-[#FF5D0A]/20 bg-[#FFF3EB] px-2.5 text-[11px] font-semibold text-[#D94A00] transition hover:bg-[#FF5D0A] hover:text-white active:scale-[0.98] disabled:cursor-wait disabled:opacity-75"
+              >
+                {isScanningDevice ? (
+                  <Loader2 className="h-3 w-3 animate-spin" strokeWidth={2.2} />
+                ) : (
+                  <FolderSearch className="h-3 w-3" strokeWidth={2.2} />
+                )}
+                <span>{isScanningDevice ? 'Scanning…' : 'Scan MP3s'}</span>
+              </button>
+            )}
+
             <AnimatePresence initial={false} mode="wait">
               {searchOpen || vaultSearch.length > 0 ? (
                 <motion.div
@@ -299,14 +325,27 @@ export const TrackVaultSection: React.FC = () => {
               <p className="mt-3 font-display text-[14px] font-semibold text-white">
                 Your Vault is ready
               </p>
-              <p className="mt-1 max-w-[250px] text-[11.5px] leading-relaxed text-white/55">
-                Upload your own MP3s or paste a music link to start building your crate.
+              <p className="mt-1 max-w-[260px] text-[11.5px] leading-relaxed text-white/55">
+                Scan your device for downloaded MP3s, upload audio files, or paste a music link.
               </p>
               <div className="mt-3.5 flex flex-wrap items-center justify-center gap-2">
                 <button
                   type="button"
+                  disabled={isScanningDevice}
+                  onClick={() => void scanDeviceMusic()}
+                  className="inline-flex min-h-[40px] cursor-pointer items-center gap-1.5 rounded-full bg-[#FF5D0A] px-4 text-[12px] font-semibold text-white shadow-[0_6px_16px_rgba(255,93,10,0.35)] transition hover:bg-[#FF6C1F] active:scale-[0.98] disabled:cursor-wait disabled:opacity-80"
+                >
+                  {isScanningDevice ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" strokeWidth={2.2} />
+                  ) : (
+                    <FolderSearch className="h-3.5 w-3.5" strokeWidth={2.2} />
+                  )}
+                  <span>{isScanningDevice ? 'Scanning…' : 'Scan Device MP3s'}</span>
+                </button>
+                <button
+                  type="button"
                   onClick={() => uploadInputRef.current?.click()}
-                  className="inline-flex min-h-[40px] cursor-pointer items-center gap-1.5 rounded-full bg-[#FF5D0A] px-4 text-[12px] font-semibold text-white shadow-[0_6px_16px_rgba(255,93,10,0.35)] transition hover:bg-[#FF6C1F] active:scale-[0.98]"
+                  className="inline-flex min-h-[40px] cursor-pointer items-center gap-1.5 rounded-full border border-white/12 bg-white/10 px-3.5 text-[12px] font-semibold text-white transition hover:bg-white/18 active:scale-[0.98]"
                 >
                   <UploadCloud className="h-3.5 w-3.5" strokeWidth={2.2} />
                   <span>Upload MP3</span>
@@ -314,7 +353,7 @@ export const TrackVaultSection: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => void pasteFromClipboard()}
-                  className="inline-flex min-h-[40px] cursor-pointer items-center gap-1.5 rounded-full border border-white/12 bg-white/10 px-4 text-[12px] font-semibold text-white transition hover:bg-white/18 active:scale-[0.98]"
+                  className="inline-flex min-h-[40px] cursor-pointer items-center gap-1.5 rounded-full border border-white/12 bg-white/10 px-3.5 text-[12px] font-semibold text-white transition hover:bg-white/18 active:scale-[0.98]"
                 >
                   <ClipboardPaste className="h-3.5 w-3.5" strokeWidth={2.1} />
                   <span>Paste Link</span>
@@ -448,6 +487,14 @@ export const TrackVaultSection: React.FC = () => {
 
                   <div className="mt-0.5 flex items-center gap-1.5 text-[11px] text-[#76767E]">
                     <span className="truncate">{track.artist}</span>
+                    {track.folder && (
+                      <>
+                        <span className="text-[#C4C4CA]">·</span>
+                        <span className="max-w-[92px] truncate rounded bg-[#F3F3F5] px-1.5 py-[0.5px] text-[10px] font-medium text-[#52525B]">
+                          {track.folder}
+                        </span>
+                      </>
+                    )}
                     <span className="text-[#C4C4CA]">·</span>
                     <span className="shrink-0 tabular-nums">{track.bpm} BPM</span>
                     <span className="text-[#C4C4CA]">·</span>
