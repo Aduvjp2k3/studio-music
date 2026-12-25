@@ -1,9 +1,11 @@
 import React, { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Check, Copy, Download, Share, Smartphone, X } from 'lucide-react';
+import { Archive, Check, Copy, Download, Share, Smartphone, X } from 'lucide-react';
 import { useStudio } from '../../context/StudioContext';
 
 const LIVE_STUDIO_URL = 'https://aduvjp2k3.github.io/studio-music/';
+const RELEASE_ZIP_URL =
+  'https://github.com/Aduvjp2k3/studio-music/releases/latest/download/YOUR-MUSIC-v1.0.0-App.zip';
 
 export const InstallPwaModal: React.FC = () => {
   const {
@@ -167,7 +169,7 @@ export const InstallPwaModal: React.FC = () => {
             {/* 1-Click Share Live Link Bar */}
             <div className="studio-hardware-well mt-4 rounded-2xl p-3">
               <div className="mb-1.5 text-[10px] font-semibold tracking-wider text-white/45 uppercase">
-                Live Shareable Link for Friends
+                Live Shareable Link for Friends (Fastest for Mobile Install)
               </div>
               <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
                 <div className="min-w-0 flex-1 truncate rounded-xl bg-white/[0.05] px-3 py-2 font-mono text-[11px] text-white/85">
@@ -191,6 +193,28 @@ export const InstallPwaModal: React.FC = () => {
                   )}
                 </button>
               </div>
+            </div>
+
+            {/* Standalone Offline .ZIP Bundle (GitHub Release) */}
+            <div className="mt-3 flex flex-col gap-2 rounded-2xl border border-white/[0.07] bg-white/[0.03] p-3 sm:flex-row sm:items-center sm:justify-between">
+              <div className="min-w-0">
+                <div className="text-[11.5px] font-semibold text-white/90">
+                  Standalone Offline Web Bundle
+                </div>
+                <p className="mt-0.5 text-[10.5px] leading-snug text-white/50">
+                  Opening the live link in Safari/Chrome is fastest on phones; use .ZIP for an
+                  offline bundle.
+                </p>
+              </div>
+              <a
+                href={RELEASE_ZIP_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-full border border-white/15 bg-white/[0.08] px-3.5 text-[11.5px] font-semibold text-white transition hover:border-[#FF5D0A]/60 hover:bg-[#FF5D0A]/20"
+              >
+                <Archive className="h-3.5 w-3.5 text-[#FF7A33]" />
+                <span>Download App .ZIP (GitHub Release)</span>
+              </a>
             </div>
           </motion.div>
         </div>

@@ -79,7 +79,6 @@ const VaultView: React.FC = () => {
     setVaultFilter,
     setActiveTab,
     openTrackContextMenu,
-    restoreDemoTracks,
   } = useStudio();
 
   const [sortBy, setSortBy] = useState<'newest' | 'title' | 'bpm' | 'duration'>('newest');
@@ -197,23 +196,35 @@ const VaultView: React.FC = () => {
       {/* Vault Track Rows */}
       <div className="flex flex-col gap-2.5">
         {sortedTracks.length === 0 ? (
-          <div className="flex flex-col items-center justify-center rounded-[24px] border border-dashed border-black/10 bg-white/80 py-14 text-center">
-            <Disc3 className="h-8 w-8 text-[#A1A1AA]" />
-            <p className="mt-2 font-display text-sm font-semibold text-[#111112]">
-              {tracks.length === 0 ? 'Your Vault is empty' : 'No tracks match this filter'}
+          <div className="flex flex-col items-center justify-center rounded-[24px] border border-dashed border-black/10 bg-white/80 px-4 py-14 text-center">
+            <div className="flex h-12 w-12 items-center justify-center rounded-full bg-[#0E0E0F] text-[#FF6A1A] shadow-md">
+              <Disc3 className="h-6 w-6" />
+            </div>
+            <p className="mt-3 font-display text-sm font-bold text-[#111112]">
+              {tracks.length === 0 ? 'Your Vault is ready' : 'No tracks match this filter'}
             </p>
-            <p className="mt-1 text-xs text-[#76767E]">
-              Paste a YouTube/SoundCloud link with Ctrl+V or upload local MP3s.
+            <p className="mt-1 max-w-xs text-xs text-[#76767E]">
+              Upload local .mp3 / .wav files from your device or paste a music link with Ctrl+V.
             </p>
             {tracks.length === 0 && (
-              <button
-                type="button"
-                onClick={restoreDemoTracks}
-                className="mt-3.5 inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-full bg-[#0E0E0F] px-4 text-xs font-semibold text-white transition hover:bg-[#FF5D0A]"
-              >
-                <RotateCcw className="h-3.5 w-3.5" />
-                <span>Restore Demos</span>
-              </button>
+              <div className="mt-4 flex flex-wrap items-center justify-center gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  className="inline-flex h-10 cursor-pointer items-center gap-1.5 rounded-full bg-[#FF5D0A] px-4 text-xs font-semibold text-white shadow-[0_8px_18px_rgba(255,93,10,0.28)] transition hover:bg-[#E84900]"
+                >
+                  <Upload className="h-3.5 w-3.5" />
+                  <span>Upload MP3</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void pasteFromClipboard()}
+                  className="inline-flex h-10 cursor-pointer items-center gap-1.5 rounded-full bg-[#0E0E0F] px-4 text-xs font-semibold text-white transition hover:bg-[#1E1E24]"
+                >
+                  <ClipboardPaste className="h-3.5 w-3.5 text-[#FF6A1A]" />
+                  <span>Paste Link</span>
+                </button>
+              </div>
             )}
           </div>
         ) : (

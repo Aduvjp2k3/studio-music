@@ -9,9 +9,9 @@ import {
   MoreVertical,
   Pause,
   Play,
-  RotateCcw,
   Search,
   Trash2,
+  UploadCloud,
   X,
 } from 'lucide-react';
 import { useStudio } from '../../context/StudioContext';
@@ -63,18 +63,19 @@ export const TrackVaultSection: React.FC = () => {
     togglePlay,
     toggleFavorite,
     deleteTrack,
-    restoreDemoTracks,
     openTrackContextMenu,
     vaultSearch,
     setVaultSearch,
     vaultFilter,
     setVaultFilter,
     pasteFromClipboard,
+    uploadLocalFiles,
     setActiveTab,
   } = useStudio();
 
   const [searchOpen, setSearchOpen] = useState(false);
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const uploadInputRef = useRef<HTMLInputElement>(null);
   const longPressTimerRef = useRef<number | null>(null);
   const longPressFiredRef = useRef(false);
 
@@ -274,66 +275,94 @@ export const TrackVaultSection: React.FC = () => {
         </div>
       </div>
 
+      <input
+        ref={uploadInputRef}
+        type="file"
+        multiple
+        accept="audio/*,.mp3,.wav,.m4a,.ogg,.flac"
+        onChange={(e) => {
+          if (e.target.files && e.target.files.length > 0) void uploadLocalFiles(e.target.files);
+          e.target.value = '';
+        }}
+        className="hidden"
+      />
+
       {/* Scrollable Track Rows */}
       <div className="studio-scroll-light -mx-1.5 max-h-[380px] min-h-0 flex-1 space-y-1.5 overflow-y-auto px-1.5 pt-2.5 lg:max-h-none">
         {filteredTracks.length === 0 ? (
-          <div className="flex h-full min-h-[168px] flex-col items-center justify-center rounded-[20px] border border-dashed border-black/[0.09] bg-[#FAFAFB] px-5 py-6 text-center">
-            <span className="flex h-10 w-10 items-center justify-center rounded-2xl bg-[#FFF2EA] text-[#FF5D0A]">
-              <Disc3 className="h-5 w-5" />
-            </span>
-            <p className="mt-2.5 font-display text-[13.5px] font-semibold text-[#111112]">
-              {tracks.length === 0
-                ? 'Your Vault is empty'
-                : vaultFilter === 'MP3s'
-                  ? 'No downloaded MP3s yet'
-                  : vaultFilter === 'Demos'
-                    ? 'No demo tracks in Vault'
-                    : vaultFilter === 'Favorites'
-                      ? 'No favorite tracks yet'
-                      : 'No tracks match your filter'}
-            </p>
-            <p className="mt-1 max-w-[250px] text-[11.5px] leading-relaxed text-[#76767E]">
-              {tracks.length === 0
-                ? 'Paste an audio link above, drop local MP3s, or restore the built-in demo tracks.'
-                : vaultFilter === 'MP3s'
-                  ? 'Paste a YouTube, SoundCloud, or .mp3 link above—or drop audio files right in.'
-                  : vaultFilter === 'Demos'
-                    ? 'Restore the 4 built-in demo tracks anytime.'
-                    : 'Clear your filter or play a demo track to build your crate.'}
-            </p>
-            <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
-              {(tracks.length === 0 || vaultFilter === 'MP3s') && (
+          tracks.length === 0 ? (
+            <div className="flex h-full min-h-[190px] flex-col items-center justify-center rounded-[20px] bg-[#0E0E10] px-5 py-6 text-center shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]">
+              <span className="relative flex h-12 w-12 items-center justify-center rounded-full bg-[#17171A] ring-2 ring-[#FF5D0A]/70">
+                <span className="absolute inset-[7px] rounded-full border border-white/10" />
+                <Disc3 className="h-5 w-5 text-[#FF5D0A]" />
+              </span>
+              <p className="mt-3 font-display text-[14px] font-semibold text-white">
+                Your Vault is ready
+              </p>
+              <p className="mt-1 max-w-[250px] text-[11.5px] leading-relaxed text-white/55">
+                Upload your own MP3s or paste a music link to start building your crate.
+              </p>
+              <div className="mt-3.5 flex flex-wrap items-center justify-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => uploadInputRef.current?.click()}
+                  className="inline-flex min-h-[40px] cursor-pointer items-center gap-1.5 rounded-full bg-[#FF5D0A] px-4 text-[12px] font-semibold text-white shadow-[0_6px_16px_rgba(255,93,10,0.35)] transition hover:bg-[#FF6C1F] active:scale-[0.98]"
+                >
+                  <UploadCloud className="h-3.5 w-3.5" strokeWidth={2.2} />
+                  <span>Upload MP3</span>
+                </button>
                 <button
                   type="button"
                   onClick={() => void pasteFromClipboard()}
-                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-full bg-[#FF5D0A] px-3.5 py-1.5 text-[11.5px] font-semibold text-white shadow-[0_6px_14px_rgba(255,93,10,0.28)] transition hover:bg-[#E84900]"
+                  className="inline-flex min-h-[40px] cursor-pointer items-center gap-1.5 rounded-full border border-white/12 bg-white/10 px-4 text-[12px] font-semibold text-white transition hover:bg-white/18 active:scale-[0.98]"
                 >
-                  <ClipboardPaste className="h-3.5 w-3.5" />
+                  <ClipboardPaste className="h-3.5 w-3.5" strokeWidth={2.1} />
                   <span>Paste Link</span>
                 </button>
-              )}
-              {(tracks.length === 0 || vaultFilter === 'Demos') && (
-                <button
-                  type="button"
-                  onClick={restoreDemoTracks}
-                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-full bg-[#111112] px-3.5 py-1.5 text-[11.5px] font-medium text-white transition hover:bg-[#27272A]"
-                >
-                  <RotateCcw className="h-3 w-3" />
-                  <span>Restore Demos</span>
-                </button>
-              )}
-              {isFiltered && tracks.length > 0 && (
-                <button
-                  type="button"
-                  onClick={resetFilters}
-                  className="cursor-pointer rounded-full bg-[#111112] px-3.5 py-1.5 text-[11.5px] font-medium text-white transition hover:bg-[#27272A]"
-                >
-                  Show all tracks
-                </button>
-              )}
+              </div>
             </div>
-          </div>
-        ) : (
+          ) : (
+            <div className="flex h-full min-h-[168px] flex-col items-center justify-center rounded-[20px] border border-dashed border-black/[0.09] bg-[#FAFAFB] px-5 py-6 text-center">
+              <span className="flex h-10 w-10 items-center justify-center rounded-2xl bg-[#FFF2EA] text-[#FF5D0A]">
+                <Disc3 className="h-5 w-5" />
+              </span>
+              <p className="mt-2.5 font-display text-[13.5px] font-semibold text-[#111112]">
+                {vaultFilter === 'MP3s'
+                  ? 'No downloaded MP3s yet'
+                  : vaultFilter === 'Favorites'
+                    ? 'No favorite tracks yet'
+                    : 'No tracks match your filter'}
+              </p>
+              <p className="mt-1 max-w-[250px] text-[11.5px] leading-relaxed text-[#76767E]">
+                {vaultFilter === 'MP3s'
+                  ? 'Paste a YouTube, SoundCloud, or .mp3 link above, or drop audio files right in.'
+                  : vaultFilter === 'Favorites'
+                    ? 'Tap the heart on any track to pin it here.'
+                    : 'Try a different search or clear your filters.'}
+              </p>
+              <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
+                {vaultFilter === 'MP3s' && (
+                  <button
+                    type="button"
+                    onClick={() => void pasteFromClipboard()}
+                    className="inline-flex cursor-pointer items-center gap-1.5 rounded-full bg-[#FF5D0A] px-3.5 py-1.5 text-[11.5px] font-semibold text-white shadow-[0_6px_14px_rgba(255,93,10,0.28)] transition hover:bg-[#E84900]"
+                  >
+                    <ClipboardPaste className="h-3.5 w-3.5" />
+                    <span>Paste Link</span>
+                  </button>
+                )}
+                {isFiltered && (
+                  <button
+                    type="button"
+                    onClick={resetFilters}
+                    className="cursor-pointer rounded-full bg-[#111112] px-3.5 py-1.5 text-[11.5px] font-medium text-white transition hover:bg-[#27272A]"
+                  >
+                    Show all tracks
+                  </button>
+                )}
+              </div>
+            </div>
+          )        ) : (
           filteredTracks.map((track) => {
             const isCurrent = track.id === currentTrackId;
             const isSpinning = isCurrent && isPlaying;

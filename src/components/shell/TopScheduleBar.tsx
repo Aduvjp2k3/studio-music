@@ -184,8 +184,8 @@ export const TopScheduleBar: React.FC = () => {
           {/* Interactive Track Queue Pills */}
           <div className="studio-scroll-x relative z-10 flex w-full items-center gap-1.5 sm:gap-2 sm:overflow-visible">
             {queueTracks.length === 0 ? (
-              <div className="flex w-full items-center justify-center truncate px-2 text-[11px] font-medium text-white/85 sm:text-[11.5px]">
-                Empty Queue — Paste a link or drop MP3
+              <div className="flex w-full items-center justify-center truncate px-2 text-[11px] font-medium text-white/90 sm:text-[11.5px]">
+                Ready for your music — paste a link or upload an MP3
               </div>
             ) : (
               queueTracks.map((track) => {

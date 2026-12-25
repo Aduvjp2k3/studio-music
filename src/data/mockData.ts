@@ -8,7 +8,9 @@ import type {
   VisualizerMode,
 } from '../types/studio';
 
-export const VAULT_FILTERS: VaultFilter[] = ['All', 'MP3s', 'Demos', 'Favorites'];
+export const DEFAULT_COVER_URL = './assets/artwork-cover.png';
+
+export const VAULT_FILTERS: VaultFilter[] = ['All', 'MP3s', 'Favorites'];
 
 export const VISUALIZER_MODES: {
   id: VisualizerMode;
@@ -83,8 +85,8 @@ export const DSP_PRESETS: Record<Exclude<DspPresetName, 'Custom'>, DspSettings> 
 };
 
 /**
- * Generates deterministic, musical-looking normalized waveform peak bars (0.12..1.0)
- * with realistic intro, verse, chorus swells, breakdown, and outro energy envelopes.
+ * Generates deterministic, musical-looking normalized waveform peak bars (0.14..1.0)
+ * for newly uploaded or downloaded tracks.
  */
 export function generateWaveformPeaks(seedInput: string | number, count = 72): number[] {
   let seed = 0;
@@ -102,7 +104,6 @@ export function generateWaveformPeaks(seedInput: string | number, count = 72): n
   const peaks: number[] = [];
   for (let i = 0; i < count; i++) {
     const t = i / (count - 1);
-    // Musical macro-dynamics envelope: intro ramp -> chorus -> dip -> final drop -> fade
     const intro = Math.min(1, t * 7.5);
     const outro = Math.min(1, (1 - t) * 8.5);
     const section =
@@ -117,83 +118,22 @@ export function generateWaveformPeaks(seedInput: string | number, count = 72): n
   return peaks;
 }
 
-export const INITIAL_DEMO_TRACKS: StudioTrack[] = [
-  {
-    id: 'demo-solar-pulse',
-    title: 'Solar Pulse',
-    artist: 'Jax Mercer',
-    album: 'Horizon Console Vol. 1',
-    genre: 'Electronic',
-    bpm: 118,
-    duration: 198,
-    coverUrl: './assets/cover-solar-pulse.png',
-    sourceType: 'demo',
-    favorite: true,
-    createdAt: '2025-03-28T10:15:00.000Z',
-    demoPreset: 0,
-    peaks: generateWaveformPeaks('demo-solar-pulse-118', 72),
-  },
-  {
-    id: 'demo-midnight-tape',
-    title: 'Midnight Tape 04',
-    artist: 'Kairo West',
-    album: 'Dusty SP-404 Vault',
-    genre: 'Hip Hop',
-    bpm: 92,
-    duration: 168,
-    coverUrl: './assets/cover-midnight-dub.png',
-    sourceType: 'demo',
-    favorite: true,
-    createdAt: '2025-03-27T21:40:00.000Z',
-    demoPreset: 1,
-    peaks: generateWaveformPeaks('demo-midnight-tape-92', 72),
-  },
-  {
-    id: 'demo-velvet-drift',
-    title: 'Velvet Drift',
-    artist: 'Luna Vale',
-    album: 'Afterglow Sessions',
-    genre: 'R&B',
-    bpm: 104,
-    duration: 212,
-    coverUrl: './assets/cover-velvet-tape.png',
-    sourceType: 'demo',
-    favorite: false,
-    createdAt: '2025-03-26T16:20:00.000Z',
-    demoPreset: 2,
-    peaks: generateWaveformPeaks('demo-velvet-drift-104', 72),
-  },
-  {
-    id: 'demo-chrome-echo',
-    title: 'Chrome Echo',
-    artist: 'Riff Stanton',
-    album: 'Berlin Analog Club',
-    genre: 'House',
-    bpm: 126,
-    duration: 184,
-    coverUrl: './assets/cover-chrome-echo.png',
-    sourceType: 'demo',
-    favorite: false,
-    createdAt: '2025-03-25T14:05:00.000Z',
-    demoPreset: 3,
-    peaks: generateWaveformPeaks('demo-chrome-echo-126', 72),
-  },
-];
+/** Zero preloaded demo tracks — YOUR MUSIC starts 100% clean for the user's own music. */
+export const INITIAL_DEMO_TRACKS: StudioTrack[] = [];
 
 export const INITIAL_NOTIFICATIONS: NotificationItem[] = [
   {
-    id: 'notif-studio-ready',
-    title: 'YOUR MUSIC DSP Console Ready',
-    description: '4 built-in demo masters loaded. Paste any audio or YouTube link via Ctrl+V.',
+    id: 'notif-your-music-ready',
+    title: 'YOUR MUSIC Console Ready',
+    description: 'Upload local MP3/WAV files or paste any music link via Ctrl+V to start spinning.',
     time: 'Just now',
     unread: true,
     type: 'system',
-    trackId: 'demo-solar-pulse',
   },
   {
     id: 'notif-fx-presets',
     title: 'Hardware FX Rack Armed',
-    description: 'Real-time 3-band EQ, Tape Warmth, Studio Reverb & Vinyl Speed active.',
+    description: 'Real-time 3-band EQ, Tape Warmth, Hall Reverb & Vinyl Speed are ready.',
     time: '2m ago',
     unread: false,
     type: 'fx',

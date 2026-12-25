@@ -8,9 +8,9 @@ import React, {
   useState,
 } from 'react';
 import {
+  DEFAULT_COVER_URL,
   DEFAULT_SETTINGS,
   DSP_PRESETS,
-  INITIAL_DEMO_TRACKS,
   INITIAL_NOTIFICATIONS,
   generateWaveformPeaks,
 } from '../data/mockData';
@@ -39,42 +39,12 @@ import {
   type StoredLocalTrack,
 } from '../utils/localVaultDb';
 
-export const DISMISSED_DEMO_STORAGE_KEY = 'studio.dismissedDemoIds';
 const SETTINGS_STORAGE_KEY = 'studio.settings.v1';
 
 interface BeforeInstallPromptEvent extends Event {
   readonly platforms: string[];
   readonly userChoice: Promise<{ outcome: 'accepted' | 'dismissed'; platform: string }>;
   prompt: () => Promise<void>;
-}
-
-function loadDismissedDemoIds(): Set<string> {
-  if (typeof window === 'undefined') return new Set();
-  try {
-    const raw = window.localStorage.getItem(DISMISSED_DEMO_STORAGE_KEY);
-    if (!raw) return new Set();
-    const parsed = JSON.parse(raw);
-    if (Array.isArray(parsed)) {
-      return new Set(parsed.filter((v): v is string => typeof v === 'string'));
-    }
-  } catch {
-    // Ignore storage read errors in restricted contexts
-  }
-  return new Set();
-}
-
-function saveDismissedDemoIds(ids: Set<string>): void {
-  if (typeof window === 'undefined') return;
-  try {
-    const arr = Array.from(ids);
-    if (arr.length === 0) {
-      window.localStorage.removeItem(DISMISSED_DEMO_STORAGE_KEY);
-    } else {
-      window.localStorage.setItem(DISMISSED_DEMO_STORAGE_KEY, JSON.stringify(arr));
-    }
-  } catch {
-    // Ignore storage write errors
-  }
 }
 
 function loadStoredSettings(): StudioSettings {
@@ -126,7 +96,11 @@ function probeAudioDuration(url: string): Promise<number | null> {
     audio.preload = 'metadata';
     audio.onloadedmetadata = () => {
       window.clearTimeout(timer);
-      finish(Number.isFinite(audio.duration) && audio.duration > 0 ? Math.round(audio.duration) : null);
+      finish(
+        Number.isFinite(audio.duration) && audio.duration > 0
+          ? Math.round(audio.duration)
+          : null,
+      );
     };
     audio.onerror = () => {
       window.clearTimeout(timer);
@@ -159,7 +133,6 @@ export interface StudioContextValue {
   playNext: () => void;
   playPrev: () => void;
   deleteTrack: (trackId: string) => Promise<void>;
-  restoreDemoTracks: () => void;
   toggleFavorite: (trackId: string) => Promise<void>;
   uploadLocalFiles: (files: FileList | File[]) => Promise<void>;
 
@@ -235,14 +208,6 @@ export interface StudioContextValue {
 
 const StudioContext = createContext<StudioContextValue | null>(null);
 
-const FALLBACK_COVERS = [
-  './assets/artwork-cover.png',
-  './assets/cover-solar-pulse.png',
-  './assets/cover-midnight-dub.png',
-  './assets/cover-velvet-tape.png',
-  './assets/cover-chrome-echo.png',
-];
-
 const DIRECT_AUDIO_URL_RE = /\.(mp3|wav|ogg|m4a|flac|aac|opus)(\?|#|$)/i;
 
 function extractHttpUrl(raw: string): string | null {
@@ -273,14 +238,14 @@ function titleFromDirectUrl(url: string): string {
   }
 }
 
-function mapBackendTrack(raw: BackendTrackPayload, apiBase: string, idx = 0): StudioTrack {
+function mapBackendTrack(raw: BackendTrackPayload, apiBase: string): StudioTrack {
   const sourceType = raw.sourceType ?? 'direct';
   const rawCover = raw.coverUrl?.trim();
   const coverUrl = rawCover
     ? rawCover.startsWith('/api/')
       ? resolveApiUrl(rawCover, apiBase)
       : rawCover
-    : FALLBACK_COVERS[idx % FALLBACK_COVERS.length];
+    : DEFAULT_COVER_URL;
 
   const genreMap: Record<string, string> = {
     youtube: 'YouTube MP3',
@@ -326,7 +291,7 @@ function hydrateStoredLocalTrack(rec: StoredLocalTrack): StudioTrack {
     duration: rec.duration,
     coverUrl: rec.coverUrl
       ? rec.coverUrl.replace(/^\/assets\//, './assets/')
-      : './assets/artwork-cover.png',
+      : DEFAULT_COVER_URL,
     audioUrl,
     downloadUrl,
     sourceType: rec.sourceType,
@@ -339,21 +304,15 @@ function hydrateStoredLocalTrack(rec: StoredLocalTrack): StudioTrack {
 }
 
 export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  // Persisted dismissed built-in demo IDs & IndexedDB track IDs
-  const dismissedDemoIdsRef = useRef<Set<string>>(loadDismissedDemoIds());
+  // IndexedDB track IDs for local persistence
   const localVaultIdsRef = useRef<Set<string>>(new Set());
 
   // Navigation
   const [activeTab, setActiveTab] = useState<NavTab>('deck');
 
-  // Vault tracks (persisted backend + IndexedDB browser vault + active built-in studio masters)
-  const [tracks, setTracks] = useState<StudioTrack[]>(() =>
-    INITIAL_DEMO_TRACKS.filter((t) => !dismissedDemoIdsRef.current.has(t.id)),
-  );
-  const [currentTrackId, setCurrentTrackId] = useState<string | null>(() => {
-    const first = INITIAL_DEMO_TRACKS.find((t) => !dismissedDemoIdsRef.current.has(t.id));
-    return first ? first.id : null;
-  });
+  // Vault tracks — starts 100% empty until user uploads/downloads or IndexedDB/backend hydrates
+  const [tracks, setTracks] = useState<StudioTrack[]>([]);
+  const [currentTrackId, setCurrentTrackId] = useState<string | null>(null);
   const [vaultSearch, setVaultSearch] = useState('');
   const [vaultFilter, setVaultFilter] = useState<VaultFilter>('All');
 
@@ -379,10 +338,7 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   // Transport & Looping
   const [isPlaying, setIsPlaying] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
-  const [duration, setDuration] = useState(() => {
-    const first = INITIAL_DEMO_TRACKS.find((t) => !dismissedDemoIdsRef.current.has(t.id));
-    return first ? first.duration : 0;
-  });
+  const [duration, setDuration] = useState(0);
   const [volume, setVolumeState] = useState(0.85);
   const [muted, setMuted] = useState(false);
   const [shuffle, setShuffle] = useState(false);
@@ -560,12 +516,8 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     };
   }, [trackContextMenu]);
 
-  // Load initial track into audioEngine & subscribe to playback state
+  // Subscribe to audioEngine playback state
   useEffect(() => {
-    const initialTrack = tracksRef.current[0];
-    if (initialTrack) {
-      audioEngine.loadTrack(initialTrack, false);
-    }
     const unsubState = audioEngine.subscribe((snap) => {
       setIsPlaying(snap.isPlaying);
       setCurrentTime(snap.currentTime);
@@ -691,8 +643,8 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
       if (tracksRes.ok) {
         const tracksJson = (await tracksRes.json()) as { tracks?: BackendTrackPayload[] };
-        const persisted = (tracksJson.tracks ?? []).map((item, idx) =>
-          mapBackendTrack(item, apiBase, idx),
+        const persisted = (tracksJson.tracks ?? []).map((item) =>
+          mapBackendTrack(item, apiBase),
         );
         setTracks((prev) => {
           const browserVault = prev.filter(
@@ -700,12 +652,9 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
               localVaultIdsRef.current.has(t.id) ||
               (t.sourceType === 'upload' && t.audioUrl?.startsWith('blob:')),
           );
-          const activeDemos = prev.filter(
-            (t) => t.sourceType === 'demo' && !dismissedDemoIdsRef.current.has(t.id),
-          );
           const seen = new Set<string>();
           const merged: StudioTrack[] = [];
-          for (const t of [...persisted, ...browserVault, ...activeDemos]) {
+          for (const t of [...persisted, ...browserVault]) {
             if (!seen.has(t.id)) {
               seen.add(t.id);
               merged.push(t);
@@ -750,13 +699,11 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       const apiBase = settingsRef.current.apiBaseUrl;
       const isDirectAudio = DIRECT_AUDIO_URL_RE.test(cleanUrl);
 
-      // Static-host / offline-backend graceful handling (e.g. GitHub Pages PWA)
       if (!backendHealthRef.current.ok) {
         if (isDirectAudio) {
           const id = `direct-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
           const title = titleFromDirectUrl(cleanUrl);
           const createdAt = new Date().toISOString();
-          const coverUrl = FALLBACK_COVERS[Math.floor(Math.random() * FALLBACK_COVERS.length)];
           const peaks = generateWaveformPeaks(cleanUrl, 72);
 
           const storedRecord: StoredLocalTrack = {
@@ -766,7 +713,7 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             genre: 'Direct Audio',
             bpm: 118,
             duration: 185,
-            coverUrl,
+            coverUrl: DEFAULT_COVER_URL,
             sourceType: 'direct',
             sourceUrl: cleanUrl,
             favorite: false,
@@ -995,7 +942,7 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       pushToast('Clipboard link captured — processing...', 'info');
       await startClipboardDownload(url);
     } catch {
-      pushToast('Clipboard permission blocked — press Ctrl+V directly in the studio', 'warning');
+      pushToast('Clipboard permission blocked — press Ctrl+V directly in the app', 'warning');
     }
   }, [pushToast, startClipboardDownload]);
 
@@ -1101,12 +1048,10 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           }
         }
 
-        // Persistent IndexedDB Browser Vault storage (survives reloads on mobile & GitHub Pages!)
         storedInBrowser = true;
         const id = `local-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
         const baseTitle = file.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').trim();
         const createdAt = new Date().toISOString();
-        const coverUrl = FALLBACK_COVERS[Math.floor(Math.random() * FALLBACK_COVERS.length)];
         const peaks = generateWaveformPeaks(file.name, 72);
 
         const storedRecord: StoredLocalTrack = {
@@ -1116,7 +1061,7 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           genre: 'Local Audio',
           bpm: 116,
           duration: 180,
-          coverUrl,
+          coverUrl: DEFAULT_COVER_URL,
           sourceType: 'upload',
           sizeBytes: file.size,
           favorite: false,
@@ -1169,7 +1114,7 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     [addNotification, pushToast],
   );
 
-  // Universal deleteTrack — removes ANY track (backend MP3s, IndexedDB browser uploads, direct links, AND built-in demos!)
+  // Universal deleteTrack — removes ANY user track cleanly
   const deleteTrack = useCallback(
     async (trackId: string) => {
       const target = tracksRef.current.find((t) => t.id === trackId);
@@ -1177,10 +1122,7 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
       setTrackContextMenu((prev) => (prev?.trackId === trackId ? null : prev));
 
-      if (target.sourceType === 'demo') {
-        dismissedDemoIdsRef.current.add(target.id);
-        saveDismissedDemoIds(dismissedDemoIdsRef.current);
-      } else if (localVaultIdsRef.current.has(target.id) || target.audioUrl?.startsWith('blob:')) {
+      if (localVaultIdsRef.current.has(target.id) || target.audioUrl?.startsWith('blob:')) {
         localVaultIdsRef.current.delete(target.id);
         if (target.audioUrl?.startsWith('blob:')) {
           URL.revokeObjectURL(target.audioUrl);
@@ -1232,23 +1174,6 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     [pushToast],
   );
 
-  const restoreDemoTracks = useCallback(() => {
-    dismissedDemoIdsRef.current.clear();
-    saveDismissedDemoIds(dismissedDemoIdsRef.current);
-    setTracks((prev) => {
-      const existingIds = new Set(prev.map((t) => t.id));
-      const toRestore = INITIAL_DEMO_TRACKS.filter((t) => !existingIds.has(t.id));
-      const next = [...prev, ...toRestore];
-      if (!currentTrackIdRef.current && next.length > 0) {
-        setCurrentTrackId(next[0].id);
-        setDuration(next[0].duration);
-        audioEngine.loadTrack(next[0], false);
-      }
-      return next;
-    });
-    pushToast('Restored built-in demo tracks', 'success');
-  }, [pushToast]);
-
   const toggleFavorite = useCallback(async (trackId: string) => {
     const target = tracksRef.current.find((t) => t.id === trackId);
     if (!target) return;
@@ -1263,7 +1188,7 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       return;
     }
 
-    if (target.sourceType !== 'demo' && !target.audioUrl?.startsWith('blob:')) {
+    if (!target.audioUrl?.startsWith('blob:')) {
       try {
         await fetch(
           resolveApiUrl(`/api/tracks/${encodeURIComponent(trackId)}`, settingsRef.current.apiBaseUrl),
@@ -1283,8 +1208,6 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const filteredTracks = useMemo(() => {
     const q = vaultSearch.trim().toLowerCase();
     return tracks.filter((t) => {
-      if (vaultFilter === 'MP3s' && t.sourceType === 'demo') return false;
-      if (vaultFilter === 'Demos' && t.sourceType !== 'demo') return false;
       if (vaultFilter === 'Favorites' && !t.favorite) return false;
       if (!q) return true;
       return (
@@ -1412,7 +1335,6 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     playNext,
     playPrev,
     deleteTrack,
-    restoreDemoTracks,
     toggleFavorite,
     uploadLocalFiles,
 

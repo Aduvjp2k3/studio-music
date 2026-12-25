@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   ClipboardPaste,
+  Disc3,
   Download,
   Heart,
   Maximize2,
@@ -9,11 +10,11 @@ import {
   Play,
   Repeat,
   Repeat1,
-  RotateCcw,
   Shuffle,
   SkipBack,
   SkipForward,
   Sliders,
+  Upload,
   Volume2,
   VolumeX,
 } from 'lucide-react';
@@ -141,21 +142,22 @@ export const StudioPlayerDeck: React.FC = () => {
     pushToast,
     openTrackContextMenu,
     pasteFromClipboard,
-    restoreDemoTracks,
+    uploadLocalFiles,
   } = useStudio();
 
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [fxOpen, setFxOpen] = useState(() =>
     typeof window !== 'undefined' ? window.innerWidth >= 640 : true,
   );
 
   const hasTrack = currentTrack !== null;
   const badge = currentTrack
-    ? (SOURCE_BADGE[currentTrack.sourceType] ?? SOURCE_BADGE.demo)
-    : { label: 'EMPTY DECK', accent: 'border-white/15 bg-white/[0.06] text-white/60' };
+    ? (SOURCE_BADGE[currentTrack.sourceType] ?? SOURCE_BADGE.upload)
+    : { label: 'READY', accent: 'border-white/15 bg-white/[0.06] text-white/60' };
 
   const handleSaveMp3 = () => {
     if (!currentTrack) {
-      pushToast('Deck is empty — paste an audio link or drop an MP3 first', 'info');
+      pushToast('Deck is empty — upload an MP3 or paste an audio link first', 'info');
       return;
     }
     if (currentTrack.downloadUrl) {
@@ -167,10 +169,14 @@ export const StudioPlayerDeck: React.FC = () => {
       document.body.removeChild(link);
       pushToast(`Saving "${currentTrack.title}.mp3"`, 'success');
     } else {
-      pushToast(
-        'Built-in demo track — paste any YouTube/SoundCloud/MP3 link or drop an MP3 to export .mp3!',
-        'info',
-      );
+      pushToast('Upload an MP3 or paste an audio link to export .mp3 files', 'info');
+    }
+  };
+
+  const handleEmptyUploadChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    if (e.target.files && e.target.files.length > 0) {
+      void uploadLocalFiles(e.target.files);
+      e.target.value = '';
     }
   };
 
@@ -286,7 +292,7 @@ export const StudioPlayerDeck: React.FC = () => {
             title={
               currentTrack?.downloadUrl
                 ? `Save ${currentTrack.title} as .mp3`
-                : 'Built-in demo track (paste a link to export .mp3)'
+                : 'Load an audio track to export .mp3'
             }
             className={`inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-full border px-3 text-[11px] font-semibold transition active:scale-95 disabled:cursor-not-allowed disabled:opacity-45 ${
               currentTrack?.downloadUrl
@@ -386,28 +392,47 @@ export const StudioPlayerDeck: React.FC = () => {
           </div>
         )}
 
-        {/* Empty Deck Sleek Call-to-Action Pill Overlay */}
+        {/* Hidden File Picker for Direct Empty-Deck Upload */}
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept="audio/*,.mp3,.wav,.m4a,.ogg,.flac"
+          multiple
+          onChange={handleEmptyUploadChange}
+          className="hidden"
+          aria-hidden="true"
+        />
+
+        {/* Empty Deck Sleek Call-to-Action Overlay */}
         {!hasTrack && (
-          <div className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-2.5 bg-black/45 px-4 text-center backdrop-blur-[2px]">
-            <p className="font-display text-[14px] font-semibold text-white">
-              Empty Deck — Paste a link or drop MP3
-            </p>
-            <div className="flex flex-wrap items-center justify-center gap-2">
+          <div className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-2.5 bg-black/52 px-4 text-center backdrop-blur-[2px]">
+            <div className="flex h-11 w-11 items-center justify-center rounded-full border border-[#FF5D0A]/40 bg-[#121216]/90 text-[#FF5D0A] shadow-[0_0_24px_rgba(255,93,10,0.28)]">
+              <Disc3 className="h-5 w-5" />
+            </div>
+            <div>
+              <p className="font-display text-[15px] font-bold tracking-tight text-white sm:text-[16px]">
+                Ready for Your Music
+              </p>
+              <p className="mt-0.5 text-[11.5px] text-white/55">
+                Upload local MP3 / WAV audio or paste a link to spin
+              </p>
+            </div>
+            <div className="mt-0.5 flex flex-wrap items-center justify-center gap-2">
               <button
                 type="button"
-                onClick={() => void pasteFromClipboard()}
-                className="inline-flex cursor-pointer items-center gap-1.5 rounded-full bg-[#FF5D0A] px-3.5 py-1.5 text-[11.5px] font-semibold text-white shadow-[0_6px_18px_rgba(255,93,10,0.4)] transition hover:bg-[#E84900] active:scale-95"
+                onClick={() => fileInputRef.current?.click()}
+                className="inline-flex min-h-[38px] cursor-pointer items-center gap-1.5 rounded-full bg-gradient-to-b from-[#FF6E24] to-[#E84900] px-4 py-1.5 text-[12px] font-semibold text-white shadow-[0_6px_20px_rgba(255,93,10,0.42)] transition hover:brightness-105 active:scale-95"
               >
-                <ClipboardPaste className="h-3.5 w-3.5" />
-                <span>Paste Clipboard Link</span>
+                <Upload className="h-3.5 w-3.5" />
+                <span>Upload MP3 / Audio</span>
               </button>
               <button
                 type="button"
-                onClick={restoreDemoTracks}
-                className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-white/15 bg-white/[0.08] px-3.5 py-1.5 text-[11.5px] font-semibold text-white/90 transition hover:bg-white/15 active:scale-95"
+                onClick={() => void pasteFromClipboard()}
+                className="inline-flex min-h-[38px] cursor-pointer items-center gap-1.5 rounded-full border border-white/15 bg-white/[0.08] px-4 py-1.5 text-[12px] font-semibold text-white/90 backdrop-blur-md transition hover:border-white/25 hover:bg-white/14 active:scale-95"
               >
-                <RotateCcw className="h-3.5 w-3.5" />
-                <span>Restore Demos</span>
+                <ClipboardPaste className="h-3.5 w-3.5 text-[#FF8C42]" />
+                <span>Paste Link</span>
               </button>
             </div>
           </div>

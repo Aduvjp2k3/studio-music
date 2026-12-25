@@ -4,7 +4,7 @@ export type VisualizerMode = 'vinyl' | 'oscilloscope' | 'spectrum3d' | 'orbital'
 
 export type TrackSourceType = 'demo' | 'youtube' | 'soundcloud' | 'direct' | 'upload';
 
-export type VaultFilter = 'All' | 'MP3s' | 'Demos' | 'Favorites';
+export type VaultFilter = 'All' | 'MP3s' | 'Favorites';
 
 export type RepeatMode = 'off' | 'all' | 'one';
 
