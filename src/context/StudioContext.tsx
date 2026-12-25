@@ -78,7 +78,11 @@ function detectStandalonePwa(): boolean {
   const standaloneMedia = window.matchMedia?.('(display-mode: standalone)').matches ?? false;
   const iosStandalone =
     (window.navigator as Navigator & { standalone?: boolean }).standalone === true;
-  return standaloneMedia || iosStandalone;
+  const capacitorNative = Boolean(
+    (window as unknown as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor
+      ?.isNativePlatform?.(),
+  );
+  return standaloneMedia || iosStandalone || capacitorNative;
 }
 
 function probeAudioDuration(url: string): Promise<number | null> {

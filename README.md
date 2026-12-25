@@ -5,25 +5,29 @@ An anodized matte-black & solar-orange personal music console featuring a scratc
 **Live Mobile & Desktop Web App (GitHub Pages):**
 https://aduvjp2k3.github.io/studio-music/
 
-**Download Official `.zip` Release Bundles (GitHub Releases):**
+**Download Official Release Packages (GitHub Releases):**
 https://github.com/Aduvjp2k3/studio-music/releases/latest
+- **[YOUR-MUSIC-v1.0.0-Android.apk](https://github.com/Aduvjp2k3/studio-music/releases/latest/download/YOUR-MUSIC-v1.0.0-Android.apk)** — Signed, directly installable Android `.APK` app
 - **[YOUR-MUSIC-v1.0.0-App.zip](https://github.com/Aduvjp2k3/studio-music/releases/latest/download/YOUR-MUSIC-v1.0.0-App.zip)** — Standalone built PWA bundle + quick mobile install guide
 - **[YOUR-MUSIC-v1.0.0-Full-Studio.zip](https://github.com/Aduvjp2k3/studio-music/releases/latest/download/YOUR-MUSIC-v1.0.0-Full-Studio.zip)** — Complete source code + local Node.js YouTube/SoundCloud → 320kbps MP3 downloader server
 
 ---
 
-## Install on Your Phone (PWA)
+## Install on Your Phone
 
-YOUR MUSIC is a full Progressive Web App with offline caching, custom home-screen icons, and a persistent browser audio vault (starts 100% clean with zero preloaded demos):
+### Android Direct `.APK` Install (3 Steps)
+1. Download **[YOUR-MUSIC-v1.0.0-Android.apk](https://github.com/Aduvjp2k3/studio-music/releases/latest/download/YOUR-MUSIC-v1.0.0-Android.apk)** directly on your Android phone.
+2. Tap the downloaded `.apk` file (if prompted, enable **Install unknown apps** for your browser/Files app).
+3. Tap **Install** and launch **YOUR MUSIC** directly from your app drawer!
 
-### iPhone / iPad (Safari)
+### iPhone / iPad (Safari PWA)
 1. Open **https://aduvjp2k3.github.io/studio-music/** in **Safari**.
 2. Tap the **Share** button (`↑` inside a square) at the bottom bar.
 3. Scroll down and tap **Add to Home Screen** → **Add**.
 
-### Android (Chrome / Edge)
+### Android (Chrome PWA Alternative)
 1. Open **https://aduvjp2k3.github.io/studio-music/** in **Chrome**.
-2. Tap the **Install App** pill in the YOUR MUSIC header (or tap `⋮` → **Add to Home screen** / **Install app**).
+2. Tap the **Install App** pill in the YOUR MUSIC header (or tap `⋮` → **Install app**).
 3. Launch **YOUR MUSIC** directly from your home screen in fullscreen standalone mode!
 
 ---

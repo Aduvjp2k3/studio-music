@@ -12,7 +12,19 @@ createRoot(document.getElementById('root')!).render(
   </StrictMode>,
 );
 
-if (typeof window !== 'undefined' && 'serviceWorker' in navigator && import.meta.env.PROD) {
+const isCapacitorNative =
+  typeof window !== 'undefined' &&
+  Boolean(
+    (window as unknown as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor
+      ?.isNativePlatform?.(),
+  );
+
+if (
+  typeof window !== 'undefined' &&
+  'serviceWorker' in navigator &&
+  import.meta.env.PROD &&
+  !isCapacitorNative
+) {
   window.addEventListener('load', () => {
     void navigator.serviceWorker.register('./sw.js').catch(() => {
       // Service worker registration is progressive; ignore errors in restricted contexts

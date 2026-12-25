@@ -4,6 +4,8 @@ import { Archive, Check, Copy, Download, Share, Smartphone, X } from 'lucide-rea
 import { useStudio } from '../../context/StudioContext';
 
 const LIVE_STUDIO_URL = 'https://aduvjp2k3.github.io/studio-music/';
+const RELEASE_APK_URL =
+  'https://github.com/Aduvjp2k3/studio-music/releases/latest/download/YOUR-MUSIC-v1.0.0-Android.apk';
 const RELEASE_ZIP_URL =
   'https://github.com/Aduvjp2k3/studio-music/releases/latest/download/YOUR-MUSIC-v1.0.0-App.zip';
 
@@ -78,7 +80,7 @@ export const InstallPwaModal: React.FC = () => {
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 12, scale: 0.96 }}
             transition={{ duration: 0.2, ease: 'easeOut' }}
-            className="studio-hardware-chassis relative z-10 w-full max-w-[468px] overflow-hidden rounded-[28px] p-5 text-white sm:p-6"
+            className="studio-hardware-chassis studio-scroll-dark relative z-10 max-h-[90dvh] w-full max-w-[476px] overflow-y-auto rounded-[28px] p-5 text-white sm:p-6"
           >
             {/* Header */}
             <div className="flex items-start justify-between gap-3">
@@ -107,15 +109,38 @@ export const InstallPwaModal: React.FC = () => {
               </button>
             </div>
 
+            {/* Prominent Tactile Direct Android .APK Download Button */}
+            <a
+              href={RELEASE_APK_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="mt-4 flex w-full items-center justify-between gap-3 rounded-2xl bg-gradient-to-r from-[#FF5D0A] to-[#FF7426] px-4 py-3 text-white shadow-[0_12px_28px_rgba(255,93,10,0.36)] transition hover:brightness-105 active:scale-[0.99]"
+            >
+              <div className="flex min-w-0 items-center gap-3">
+                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-black/20">
+                  <Smartphone className="h-4.5 w-4.5 text-white" />
+                </span>
+                <div className="min-w-0 text-left">
+                  <div className="truncate text-[13px] font-bold leading-tight text-white">
+                    Download Android .APK (Direct Install)
+                  </div>
+                  <div className="mt-0.5 truncate text-[10.5px] text-white/85">
+                    Signed v1.0.0 Android app · Tap to download &amp; install
+                  </div>
+                </div>
+              </div>
+              <Download className="h-4.5 w-4.5 shrink-0 text-white" />
+            </a>
+
             {/* Native 1-Tap Prompt when supported (Chrome/Edge/Android) */}
             {canInstallPwa && (
               <button
                 type="button"
                 onClick={() => void triggerInstallPwa()}
-                className="mt-4 flex h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-full bg-[#FF5D0A] text-xs font-bold text-white shadow-[0_10px_24px_rgba(255,93,10,0.38)] transition hover:bg-[#FF6A1A]"
+                className="mt-2.5 flex h-10 w-full cursor-pointer items-center justify-center gap-2 rounded-full border border-white/15 bg-white/[0.08] text-xs font-semibold text-white transition hover:bg-white/15"
               >
-                <Download className="h-4 w-4" />
-                <span>Install YOUR MUSIC App Now</span>
+                <Download className="h-3.5 w-3.5 text-[#FF7A33]" />
+                <span>Or Add Web App to Home Screen</span>
               </button>
             )}
 

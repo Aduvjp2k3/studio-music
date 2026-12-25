@@ -1,6 +1,9 @@
 # Dependencies & Build Output
 node_modules/
 dist/
+android/
+*.apk
+*.keystore
 *.local
 
 # Environment Secrets
