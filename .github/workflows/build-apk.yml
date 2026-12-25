@@ -34,6 +34,8 @@ jobs:
         run: npm run build
 
       - name: Generate & prepare Android Capacitor project
+        env:
+          ANDROID_VERSION_CODE: ${{ 100 + github.run_number }}
         run: |
           npx cap add android
           node scripts/prepare-android.mjs
@@ -45,11 +47,25 @@ jobs:
           chmod +x gradlew
           ./gradlew assembleRelease --no-daemon
 
-      - name: Align & sign release APK
+      - name: Align & sign release APK with persistent release keystore
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASS }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASS: ${{ secrets.ANDROID_KEY_PASS }}
         run: |
+          set -euo pipefail
           SDK_ROOT="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
           BUILD_TOOLS_DIR=$(ls -d "$SDK_ROOT/build-tools/"* | sort -V | tail -n 1)
           echo "Using Android build-tools: $BUILD_TOOLS_DIR"
+
+          if [ -z "$ANDROID_KEYSTORE_BASE64" ]; then
+            echo "ERROR: ANDROID_KEYSTORE_BASE64 secret is missing!"
+            exit 1
+          fi
+
+          VERSION=$(node -p "require('./package.json').version")
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
 
           UNSIGNED_APK="android/app/build/outputs/apk/release/app-release-unsigned.apk"
           if [ ! -f "$UNSIGNED_APK" ]; then
@@ -57,44 +73,49 @@ jobs:
           fi
           ls -lh "$UNSIGNED_APK"
 
-          keytool -genkeypair -v \
-            -keystore your-music-release.keystore \
-            -alias yourmusic \
-            -keyalg RSA \
-            -keysize 2048 \
-            -validity 10000 \
-            -storepass yourmusic2025 \
-            -keypass yourmusic2025 \
-            -dname "CN=YOUR MUSIC, OU=Mobile, O=Aduvjp2k3, L=Studio, ST=Music, C=US"
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 -d > release.p12
+          trap 'rm -f release.p12 aligned.apk' EXIT
 
           "$BUILD_TOOLS_DIR/zipalign" -v -p 4 "$UNSIGNED_APK" aligned.apk
 
+          VERSIONED_APK="YOUR-MUSIC-v${VERSION}-Android.apk"
+          EVERGREEN_APK="YOUR-MUSIC-Android.apk"
+
           "$BUILD_TOOLS_DIR/apksigner" sign \
-            --ks your-music-release.keystore \
-            --ks-key-alias yourmusic \
-            --ks-pass pass:yourmusic2025 \
-            --key-pass pass:yourmusic2025 \
-            --out YOUR-MUSIC-v1.0.0-Android.apk \
+            --ks release.p12 \
+            --ks-type PKCS12 \
+            --ks-key-alias "$ANDROID_KEY_ALIAS" \
+            --ks-pass "pass:$ANDROID_KEYSTORE_PASS" \
+            --key-pass "pass:$ANDROID_KEY_PASS" \
+            --out "$VERSIONED_APK" \
             aligned.apk
 
-          "$BUILD_TOOLS_DIR/apksigner" verify --verbose YOUR-MUSIC-v1.0.0-Android.apk
-          ls -lh YOUR-MUSIC-v1.0.0-Android.apk
+          "$BUILD_TOOLS_DIR/apksigner" verify --verbose --print-certs "$VERSIONED_APK"
+          cp "$VERSIONED_APK" "$EVERGREEN_APK"
+          ls -lh "$VERSIONED_APK" "$EVERGREEN_APK"
 
       - name: Upload signed APK workflow artifact
         uses: actions/upload-artifact@v4
         with:
-          name: YOUR-MUSIC-v1.0.0-Android-APK
-          path: YOUR-MUSIC-v1.0.0-Android.apk
+          name: YOUR-MUSIC-v${{ env.VERSION }}-Android-APK
+          path: |
+            YOUR-MUSIC-v${{ env.VERSION }}-Android.apk
+            YOUR-MUSIC-Android.apk
           if-no-files-found: error
 
-      - name: Attach signed APK to GitHub Release v1.0.0
+      - name: Publish signed APKs to GitHub Release v${{ env.VERSION }}
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          if gh release view v1.0.0 >/dev/null 2>&1; then
-            gh release upload v1.0.0 YOUR-MUSIC-v1.0.0-Android.apk --clobber
-          else
-            gh release create v1.0.0 YOUR-MUSIC-v1.0.0-Android.apk \
-              --title "YOUR MUSIC v1.0.0 — Personal Music Player" \
-              --notes "Signed Android APK & PWA Release for YOUR MUSIC."
+          set -euo pipefail
+          TAG="v${VERSION}"
+          VERSIONED_APK="YOUR-MUSIC-v${VERSION}-Android.apk"
+          EVERGREEN_APK="YOUR-MUSIC-Android.apk"
+
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" \
+              --title "YOUR MUSIC ${TAG}" \
+              --notes "In-place updatable Android APK signed with persistent release keystore, native MediaStore Device MP3 Scanner, interactive Dynamic Island UI, and Mobile PWA."
           fi
+
+          gh release upload "$TAG" "$VERSIONED_APK" "$EVERGREEN_APK" --clobber

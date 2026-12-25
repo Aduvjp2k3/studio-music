@@ -147,6 +147,18 @@ export interface TrackContextMenuState {
   y: number;
 }
 
+export interface AppUpdateInfo {
+  checking: boolean;
+  hasUpdate: boolean;
+  currentVersion: string;
+  latestVersion: string;
+  apkUrl: string;
+  releaseUrl: string;
+  releaseNotes: string;
+  checkedAt: string | null;
+  error?: string;
+}
+
 export interface StudioSettings {
   studioName: string;
   userName: string;

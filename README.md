@@ -7,18 +7,19 @@ https://aduvjp2k3.github.io/studio-music/
 
 **Download Official Release Packages (GitHub Releases):**
 https://github.com/Aduvjp2k3/studio-music/releases/latest
-- **[YOUR-MUSIC-v1.0.0-Android.apk](https://github.com/Aduvjp2k3/studio-music/releases/latest/download/YOUR-MUSIC-v1.0.0-Android.apk)** — Signed, directly installable Android `.APK` app
-- **[YOUR-MUSIC-v1.0.0-App.zip](https://github.com/Aduvjp2k3/studio-music/releases/latest/download/YOUR-MUSIC-v1.0.0-App.zip)** — Standalone built PWA bundle + quick mobile install guide
-- **[YOUR-MUSIC-v1.0.0-Full-Studio.zip](https://github.com/Aduvjp2k3/studio-music/releases/latest/download/YOUR-MUSIC-v1.0.0-Full-Studio.zip)** — Complete source code + local Node.js YouTube/SoundCloud → 320kbps MP3 downloader server
+- **[YOUR-MUSIC-Android.apk](https://github.com/Aduvjp2k3/studio-music/releases/latest/download/YOUR-MUSIC-Android.apk)** — Evergreen signed, directly installable & in-place updatable Android `.APK` app (always points to the latest release!)
+- **[YOUR-MUSIC-v1.0.0-App.zip](https://github.com/Aduvjp2k3/studio-music/releases/tag/v1.0.0)** — Standalone built PWA bundle + quick mobile install guide
+- **[YOUR-MUSIC-v1.0.0-Full-Studio.zip](https://github.com/Aduvjp2k3/studio-music/releases/tag/v1.0.0)** — Complete source code + local Node.js YouTube/SoundCloud → 320kbps MP3 downloader server
 
 ---
 
-## Install on Your Phone
+## Install & Update on Your Phone
 
-### Android Direct `.APK` Install (3 Steps)
-1. Download **[YOUR-MUSIC-v1.0.0-Android.apk](https://github.com/Aduvjp2k3/studio-music/releases/latest/download/YOUR-MUSIC-v1.0.0-Android.apk)** directly on your Android phone.
+### Android Direct `.APK` Install & In-Place Updates
+1. Download **[YOUR-MUSIC-Android.apk](https://github.com/Aduvjp2k3/studio-music/releases/latest/download/YOUR-MUSIC-Android.apk)** directly on your Android phone.
 2. Tap the downloaded `.apk` file (if prompted, enable **Install unknown apps** for your browser/Files app).
 3. Tap **Install** and launch **YOUR MUSIC** directly from your app drawer!
+4. **Updating later:** Open **Settings → App Version & Updates** inside YOUR MUSIC and tap **Check for Updates**. Because every release from `v1.1.0+` is signed with the exact same persistent release keystore and strictly increasing `versionCode`, tapping a newer `.APK` updates the app **in place** without losing your scanned tracks or Browser Vault! *(Note: if upgrading once from the initial `v1.0.0` preview APK, uninstall `v1.0.0` first before installing `v1.1.0`; every future update after `v1.1.0` upgrades seamlessly in place.)*
 
 ### iPhone / iPad (Safari PWA)
 1. Open **https://aduvjp2k3.github.io/studio-music/** in **Safari**.

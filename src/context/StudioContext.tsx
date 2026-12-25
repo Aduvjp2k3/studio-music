@@ -15,6 +15,7 @@ import {
   generateWaveformPeaks,
 } from '../data/mockData';
 import type {
+  AppUpdateInfo,
   BackendHealth,
   BackendTrackPayload,
   DownloadJob,
@@ -44,6 +45,12 @@ import {
   scanBrowserFolderAudio,
   scanNativeDeviceAudio,
 } from '../utils/deviceScanner';
+import {
+  APP_VERSION,
+  EVERGREEN_APK_URL,
+  RELEASES_LATEST_URL,
+  fetchLatestRelease,
+} from '../utils/appUpdater';
 
 const SETTINGS_STORAGE_KEY = 'studio.settings.v1';
 const DEVICE_TRACKS_STORAGE_KEY = 'studio.deviceTracks.v1';
@@ -215,6 +222,11 @@ export interface StudioContextValue {
   installModalOpen: boolean;
   setInstallModalOpen: (open: boolean) => void;
   triggerInstallPwa: () => Promise<void>;
+
+  // App Version & In-Place Update Checker
+  appVersion: string;
+  updateInfo: AppUpdateInfo;
+  checkForUpdates: (notify?: boolean) => Promise<AppUpdateInfo>;
 
   // Transport & Looping
   isPlaying: boolean;
@@ -401,6 +413,18 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [isStandalonePwa, setIsStandalonePwa] = useState<boolean>(() => detectStandalonePwa());
   const [installModalOpen, setInstallModalOpen] = useState(false);
 
+  // App Version & Update Checker state
+  const [updateInfo, setUpdateInfo] = useState<AppUpdateInfo>({
+    checking: false,
+    hasUpdate: false,
+    currentVersion: APP_VERSION,
+    latestVersion: APP_VERSION,
+    apkUrl: EVERGREEN_APK_URL,
+    releaseUrl: RELEASES_LATEST_URL,
+    releaseNotes: '',
+    checkedAt: null,
+  });
+
   // Transport & Looping
   const [isPlaying, setIsPlaying] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
@@ -519,6 +543,40 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     }
     setInstallModalOpen(true);
   }, []);
+
+  // Check GitHub Releases for a newer YOUR MUSIC version
+  const checkForUpdates = useCallback(
+    async (notify = false): Promise<AppUpdateInfo> => {
+      setUpdateInfo((prev) => ({ ...prev, checking: true, error: undefined }));
+      const latest = await fetchLatestRelease();
+      setUpdateInfo(latest);
+
+      if (latest.hasUpdate) {
+        addNotification({
+          title: `YOUR MUSIC v${latest.latestVersion} Available`,
+          description: 'Download the new Android .APK in Settings to update in place without losing your music.',
+          type: 'system',
+        });
+        if (notify) {
+          pushToast(`Update available: v${latest.latestVersion} ready to download!`, 'success');
+        }
+      } else if (notify) {
+        if (latest.error) {
+          pushToast('Could not check for updates right now — try again shortly.', 'warning');
+        } else {
+          pushToast(`YOUR MUSIC v${APP_VERSION} is up to date!`, 'success');
+        }
+      }
+
+      return latest;
+    },
+    [addNotification, pushToast],
+  );
+
+  // Quiet single update check on launch
+  useEffect(() => {
+    void checkForUpdates(false);
+  }, [checkForUpdates]);
 
   // Hydrate persistent browser IndexedDB vault on mount
   useEffect(() => {
@@ -1705,6 +1763,10 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     installModalOpen,
     setInstallModalOpen,
     triggerInstallPwa,
+
+    appVersion: APP_VERSION,
+    updateInfo,
+    checkForUpdates,
 
     isPlaying,
     currentTime,

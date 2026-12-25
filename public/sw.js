@@ -1,4 +1,4 @@
-const CACHE_NAME = 'studio-pwa-v1';
+const CACHE_NAME = 'your-music-v1.1.0';
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
@@ -18,7 +18,11 @@ self.addEventListener('activate', (event) => {
       .then((keys) =>
         Promise.all(
           keys
-            .filter((key) => key.startsWith('studio-pwa-') && key !== CACHE_NAME)
+            .filter(
+              (key) =>
+                (key.startsWith('studio-pwa-') || key.startsWith('your-music-')) &&
+                key !== CACHE_NAME,
+            )
             .map((key) => caches.delete(key)),
         ),
       )

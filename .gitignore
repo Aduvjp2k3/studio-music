@@ -4,6 +4,8 @@ dist/
 android/
 *.apk
 *.keystore
+*.p12
+*.jks
 *.local
 
 # Environment Secrets

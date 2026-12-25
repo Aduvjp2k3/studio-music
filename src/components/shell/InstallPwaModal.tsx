@@ -5,7 +5,7 @@ import { useStudio } from '../../context/StudioContext';
 
 const LIVE_STUDIO_URL = 'https://aduvjp2k3.github.io/studio-music/';
 const RELEASE_APK_URL =
-  'https://github.com/Aduvjp2k3/studio-music/releases/latest/download/YOUR-MUSIC-v1.0.0-Android.apk';
+  'https://github.com/Aduvjp2k3/studio-music/releases/latest/download/YOUR-MUSIC-Android.apk';
 const RELEASE_ZIP_URL =
   'https://github.com/Aduvjp2k3/studio-music/releases/latest/download/YOUR-MUSIC-v1.0.0-App.zip';
 
@@ -15,6 +15,7 @@ export const InstallPwaModal: React.FC = () => {
     setInstallModalOpen,
     canInstallPwa,
     triggerInstallPwa,
+    appVersion,
     pushToast,
   } = useStudio();
 
@@ -121,11 +122,16 @@ export const InstallPwaModal: React.FC = () => {
                   <Smartphone className="h-4.5 w-4.5 text-white" />
                 </span>
                 <div className="min-w-0 text-left">
-                  <div className="truncate text-[13px] font-bold leading-tight text-white">
-                    Download Android .APK (Direct Install)
+                  <div className="flex items-center gap-2">
+                    <span className="truncate text-[13px] font-bold leading-tight text-white">
+                      Download Android .APK (Direct Install)
+                    </span>
+                    <span className="shrink-0 rounded-full bg-black/25 px-2 py-[1.5px] font-mono text-[10px] font-semibold text-white">
+                      v{appVersion}
+                    </span>
                   </div>
                   <div className="mt-0.5 truncate text-[10.5px] text-white/85">
-                    Signed v1.0.0 Android app · Tap to download &amp; install
+                    Signed Android app · In-place updatable without losing tracks
                   </div>
                 </div>
               </div>

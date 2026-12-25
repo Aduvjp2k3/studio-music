@@ -121,11 +121,18 @@ function patchBuildGradle() {
     return;
   }
 
+  const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
+  const versionName = String(pkg.version || '1.1.0').trim();
+  const parsedCode = Number(process.env.ANDROID_VERSION_CODE);
+  const versionCode = Number.isFinite(parsedCode) && parsedCode >= 1 ? Math.floor(parsedCode) : 2;
+
   let gradle = fs.readFileSync(gradlePath, 'utf8');
-  gradle = gradle.replace(/versionCode\s+\d+/, 'versionCode 1');
-  gradle = gradle.replace(/versionName\s+"[^"]*"/, 'versionName "1.0.0"');
+  gradle = gradle.replace(/versionCode\s+\d+/, `versionCode ${versionCode}`);
+  gradle = gradle.replace(/versionName\s+"[^"]*"/, `versionName "${versionName}"`);
   fs.writeFileSync(gradlePath, gradle, 'utf8');
-  console.log('[prepare-android] Verified versionCode 1 & versionName "1.0.0" in app/build.gradle');
+  console.log(
+    `[prepare-android] Set versionCode ${versionCode} & versionName "${versionName}" in app/build.gradle`,
+  );
 }
 
 function patchDeviceMusicPlugin() {

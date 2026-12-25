@@ -19,6 +19,7 @@ import {
   SkipBack,
   SkipForward,
   SlidersHorizontal,
+  Smartphone,
   Sparkles,
   Trash2,
   Upload,
@@ -1185,6 +1186,9 @@ const SettingsView: React.FC = () => {
     setVisualizerMode,
     backendHealth,
     refreshBackend,
+    appVersion,
+    updateInfo,
+    checkForUpdates,
     setActiveTab,
     pushToast,
   } = useStudio();
@@ -1280,44 +1284,117 @@ const SettingsView: React.FC = () => {
       </div>
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-        {/* Left Card: Workspace & Clipboard Behavior */}
-        <div className="flex flex-col rounded-[24px] border border-black/[0.04] bg-white p-4 shadow-[0_2px_14px_rgba(0,0,0,0.03)] sm:p-6">
-          <div className="flex items-center gap-2 border-b border-black/[0.06] pb-4">
-            <SlidersHorizontal className="h-4 w-4 text-[#FF5D0A]" />
-            <div>
-              <h3 className="font-display text-[15.5px] font-bold text-[#111112]">
-                Workspace &amp; Clipboard Behavior
-              </h3>
-              <p className="text-[11.5px] text-[#76767E]">
-                Real-time toggles for paste detection, playback flow, and interface atmosphere
-              </p>
+        {/* Left Column: Workspace Behavior + App Version & Updates */}
+        <div className="flex flex-col gap-4">
+          {/* Workspace & Clipboard Behavior Card */}
+          <div className="flex flex-col rounded-[24px] border border-black/[0.04] bg-white p-4 shadow-[0_2px_14px_rgba(0,0,0,0.03)] sm:p-6">
+            <div className="flex items-center gap-2 border-b border-black/[0.06] pb-4">
+              <SlidersHorizontal className="h-4 w-4 text-[#FF5D0A]" />
+              <div>
+                <h3 className="font-display text-[15.5px] font-bold text-[#111112]">
+                  Workspace &amp; Clipboard Behavior
+                </h3>
+                <p className="text-[11.5px] text-[#76767E]">
+                  Real-time toggles for paste detection, playback flow, and interface atmosphere
+                </p>
+              </div>
+            </div>
+
+            <div className="mt-2 divide-y divide-black/[0.05]">
+              {toggles.map((item) => (
+                <div key={item.label} className="flex items-center justify-between gap-4 py-4">
+                  <div>
+                    <div className="text-[13.5px] font-semibold text-[#111112]">{item.label}</div>
+                    <div className="mt-0.5 text-[11.5px] text-[#76767E]">{item.description}</div>
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={item.checked}
+                    onClick={item.onChange}
+                    className={`relative h-6 w-11 shrink-0 cursor-pointer rounded-full transition-colors ${
+                      item.checked ? 'bg-[#FF5D0A]' : 'bg-[#E4E4E7]'
+                    }`}
+                  >
+                    <span
+                      className={`absolute top-0.5 left-0.5 h-5 w-5 rounded-full bg-white shadow-xs transition-transform ${
+                        item.checked ? 'translate-x-5' : 'translate-x-0'
+                      }`}
+                    />
+                  </button>
+                </div>
+              ))}
             </div>
           </div>
 
-          <div className="mt-2 divide-y divide-black/[0.05]">
-            {toggles.map((item) => (
-              <div key={item.label} className="flex items-center justify-between gap-4 py-4">
-                <div>
-                  <div className="text-[13.5px] font-semibold text-[#111112]">{item.label}</div>
-                  <div className="mt-0.5 text-[11.5px] text-[#76767E]">{item.description}</div>
-                </div>
-                <button
-                  type="button"
-                  role="switch"
-                  aria-checked={item.checked}
-                  onClick={item.onChange}
-                  className={`relative h-6 w-11 shrink-0 cursor-pointer rounded-full transition-colors ${
-                    item.checked ? 'bg-[#FF5D0A]' : 'bg-[#E4E4E7]'
-                  }`}
-                >
-                  <span
-                    className={`absolute top-0.5 left-0.5 h-5 w-5 rounded-full bg-white shadow-xs transition-transform ${
-                      item.checked ? 'translate-x-5' : 'translate-x-0'
-                    }`}
-                  />
-                </button>
+          {/* App Version & Updates Card */}
+          <div className="flex flex-col rounded-[24px] border border-black/[0.04] bg-white p-4 shadow-[0_2px_14px_rgba(0,0,0,0.03)] sm:p-6">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Smartphone className="h-4 w-4 text-[#FF5D0A]" />
+                <h3 className="font-display text-[15.5px] font-bold text-[#111112]">
+                  App Version &amp; Updates
+                </h3>
               </div>
-            ))}
+              <span
+                className={`rounded-full px-2.5 py-0.5 text-[10.5px] font-semibold ${
+                  updateInfo.hasUpdate
+                    ? 'bg-[#FFF0E8] text-[#FF5D0A]'
+                    : updateInfo.checking
+                      ? 'bg-[#F4F4F5] text-[#52525B]'
+                      : 'bg-[#DDF7C8] text-[#357A19]'
+                }`}
+              >
+                {updateInfo.hasUpdate
+                  ? `Update Available · v${updateInfo.latestVersion}`
+                  : updateInfo.checking
+                    ? 'Checking...'
+                    : 'Up to date'}
+              </span>
+            </div>
+
+            <div className="mt-3 flex flex-wrap items-center gap-2.5 text-xs text-[#76767E]">
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-[#F4F4F5] px-3 py-1 font-mono text-[11.5px] font-semibold text-[#111112]">
+                Current: v{appVersion}
+              </span>
+              {updateInfo.latestVersion && (
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-[#F4F4F5] px-3 py-1 font-mono text-[11.5px] font-medium text-[#52525B]">
+                  Latest: v{updateInfo.latestVersion}
+                </span>
+              )}
+            </div>
+
+            <p className="mt-2.5 text-[11.5px] leading-relaxed text-[#76767E]">
+              Every Android release is signed with the same persistent release key, so downloading a
+              newer <code className="font-mono text-[#111112]">.APK</code> updates YOUR MUSIC in
+              place without losing your saved tracks.
+            </p>
+
+            <div className="mt-4 flex flex-wrap items-center gap-2.5">
+              <button
+                type="button"
+                disabled={updateInfo.checking}
+                onClick={() => void checkForUpdates(true)}
+                className="inline-flex h-10 cursor-pointer items-center gap-1.5 rounded-full border border-black/[0.08] bg-white px-4 text-xs font-semibold text-[#111112] transition hover:border-[#FF5D0A] hover:text-[#FF5D0A] disabled:opacity-60"
+              >
+                <RefreshCw className={`h-3.5 w-3.5 ${updateInfo.checking ? 'animate-spin' : ''}`} />
+                <span>{updateInfo.checking ? 'Checking...' : 'Check for Updates'}</span>
+              </button>
+
+              <a
+                href={updateInfo.apkUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className={`inline-flex h-10 items-center gap-1.5 rounded-full px-4 text-xs font-semibold text-white transition ${
+                  updateInfo.hasUpdate
+                    ? 'bg-[#FF5D0A] shadow-[0_8px_18px_rgba(255,93,10,0.3)] hover:bg-[#E84900]'
+                    : 'bg-[#0E0E0F] hover:bg-[#FF5D0A]'
+                }`}
+              >
+                <Download className="h-3.5 w-3.5" />
+                <span>Download Update (.APK)</span>
+              </a>
+            </div>
           </div>
         </div>
 
