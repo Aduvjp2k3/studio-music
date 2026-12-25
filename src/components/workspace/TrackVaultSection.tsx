@@ -1,0 +1,517 @@
+import React, { useEffect, useRef, useState } from 'react';
+import { AnimatePresence, motion } from 'framer-motion';
+import {
+  ArrowUpRight,
+  ClipboardPaste,
+  Disc3,
+  Download,
+  Heart,
+  MoreVertical,
+  Pause,
+  Play,
+  RotateCcw,
+  Search,
+  Trash2,
+  X,
+} from 'lucide-react';
+import { useStudio } from '../../context/StudioContext';
+import { VAULT_FILTERS } from '../../data/mockData';
+import type { StudioTrack, TrackSourceType } from '../../types/studio';
+
+const SOURCE_BADGE: Record<TrackSourceType, { label: string; className: string }> = {
+  youtube: {
+    label: 'YT MP3',
+    className: 'bg-[#FFEBE4] text-[#D94300]',
+  },
+  soundcloud: {
+    label: 'SC MP3',
+    className: 'bg-[#FFF1E5] text-[#FF5D0A]',
+  },
+  direct: {
+    label: 'MP3',
+    className: 'bg-[#E5F8D4] text-[#2F6F16]',
+  },
+  upload: {
+    label: 'LOCAL',
+    className: 'bg-[#EEF2FF] text-[#4338CA]',
+  },
+  demo: {
+    label: 'STUDIO',
+    className: 'bg-[#F2F2F5] text-[#52525B]',
+  },
+};
+
+function formatDuration(seconds: number): string {
+  const safe = Math.max(0, Math.floor(seconds || 0));
+  const mins = Math.floor(safe / 60);
+  const secs = safe % 60;
+  return `${mins}:${String(secs).padStart(2, '0')}`;
+}
+
+function toSafeFilename(title: string): string {
+  const cleaned = title.replace(/[<>:"/\\|?*]+/g, '').trim();
+  return cleaned || 'studio-track';
+}
+
+export const TrackVaultSection: React.FC = () => {
+  const {
+    tracks,
+    filteredTracks,
+    currentTrackId,
+    isPlaying,
+    selectTrack,
+    togglePlay,
+    toggleFavorite,
+    deleteTrack,
+    restoreDemoTracks,
+    openTrackContextMenu,
+    vaultSearch,
+    setVaultSearch,
+    vaultFilter,
+    setVaultFilter,
+    pasteFromClipboard,
+    setActiveTab,
+  } = useStudio();
+
+  const [searchOpen, setSearchOpen] = useState(false);
+  const searchInputRef = useRef<HTMLInputElement>(null);
+  const longPressTimerRef = useRef<number | null>(null);
+  const longPressFiredRef = useRef(false);
+
+  const clearLongPress = () => {
+    if (longPressTimerRef.current !== null) {
+      window.clearTimeout(longPressTimerRef.current);
+      longPressTimerRef.current = null;
+    }
+  };
+
+  // Touch long-press (~450ms) opens the same track context menu as right-click
+  const beginLongPress = (trackId: string, e: React.PointerEvent) => {
+    if (e.pointerType === 'mouse') return;
+    clearLongPress();
+    longPressFiredRef.current = false;
+    const clientX = e.clientX;
+    const clientY = e.clientY;
+    longPressTimerRef.current = window.setTimeout(() => {
+      longPressFiredRef.current = true;
+      longPressTimerRef.current = null;
+      if (typeof navigator.vibrate === 'function') navigator.vibrate(12);
+      const synthetic = {
+        preventDefault: () => undefined,
+        stopPropagation: () => undefined,
+        clientX,
+        clientY,
+      } as unknown as React.MouseEvent;
+      openTrackContextMenu(trackId, synthetic);
+    }, 450);
+  };
+
+  useEffect(() => {
+    if (searchOpen) {
+      window.setTimeout(() => searchInputRef.current?.focus(), 50);
+    }
+  }, [searchOpen]);
+
+  const mp3Count = tracks.filter((t) => t.sourceType !== 'demo').length;
+  const favCount = tracks.filter((t) => t.favorite).length;
+  const isFiltered = vaultFilter !== 'All' || vaultSearch.trim().length > 0;
+
+  const resetFilters = () => {
+    setVaultFilter('All');
+    setVaultSearch('');
+    setSearchOpen(false);
+  };
+
+  const handleRowActivate = (track: StudioTrack) => {
+    if (longPressFiredRef.current) {
+      longPressFiredRef.current = false;
+      return;
+    }
+    if (track.id === currentTrackId) {
+      togglePlay();
+    } else {
+      selectTrack(track.id, true);
+    }
+  };
+
+  const countLabel = isFiltered
+    ? `${filteredTracks.length} of ${tracks.length} tracks`
+    : `${tracks.length} ${tracks.length === 1 ? 'track' : 'tracks'}`;
+
+  return (
+    <section
+      aria-label="Personal track vault"
+      className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-[26px] border border-black/[0.04] bg-white p-3.5 shadow-[0_2px_14px_rgba(17,17,18,0.035)] sm:p-4"
+    >
+      {/* Header + Inline Search + Filter Pills */}
+      <div className="flex shrink-0 flex-col gap-2.5 border-b border-black/[0.05] pb-3">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex min-w-0 items-baseline gap-2">
+            <h2 className="font-display text-[17px] font-bold leading-none tracking-[-0.025em] text-[#111112]">
+              Your Vault
+            </h2>
+            <button
+              type="button"
+              onClick={isFiltered ? resetFilters : undefined}
+              title={isFiltered ? 'Reset vault filters' : undefined}
+              className={`truncate text-[12px] text-[#9A9AA0] underline decoration-[#CFCFD5] underline-offset-[3px] transition-colors ${
+                isFiltered ? 'cursor-pointer hover:text-[#FF5D0A]' : 'cursor-default'
+              }`}
+            >
+              {countLabel}
+            </button>
+          </div>
+
+          <div className="flex shrink-0 items-center gap-1">
+            <AnimatePresence initial={false} mode="wait">
+              {searchOpen || vaultSearch.length > 0 ? (
+                <motion.div
+                  key="vault-search-open"
+                  initial={{ width: 30, opacity: 0.6 }}
+                  animate={{ width: 158, opacity: 1 }}
+                  exit={{ width: 30, opacity: 0 }}
+                  transition={{ duration: 0.16, ease: 'easeOut' }}
+                  className="flex h-[30px] items-center gap-1.5 overflow-hidden rounded-full border border-black/[0.08] bg-[#F7F7F9] px-2.5"
+                >
+                  <Search className="h-3 w-3 shrink-0 text-[#76767E]" strokeWidth={2} />
+                  <input
+                    ref={searchInputRef}
+                    type="text"
+                    value={vaultSearch}
+                    onChange={(e) => setVaultSearch(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Escape') {
+                        setVaultSearch('');
+                        setSearchOpen(false);
+                      }
+                    }}
+                    placeholder="Filter vault…"
+                    aria-label="Search tracks in vault"
+                    className="w-full min-w-0 bg-transparent text-[11.5px] text-[#111112] placeholder-[#A1A1AA] outline-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setVaultSearch('');
+                      setSearchOpen(false);
+                    }}
+                    aria-label="Clear vault search"
+                    className="flex h-4 w-4 shrink-0 cursor-pointer items-center justify-center rounded-full text-[#76767E] transition hover:bg-black/[0.06] hover:text-[#111112]"
+                  >
+                    <X className="h-2.5 w-2.5" />
+                  </button>
+                </motion.div>
+              ) : (
+                <motion.button
+                  key="vault-search-icon"
+                  type="button"
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: 1 }}
+                  exit={{ opacity: 0 }}
+                  onClick={() => setSearchOpen(true)}
+                  aria-label="Search vault tracks"
+                  title="Search vault"
+                  className="flex h-[30px] w-[30px] cursor-pointer items-center justify-center rounded-full text-[#27272A] transition hover:bg-black/[0.05]"
+                >
+                  <Search className="h-3.5 w-3.5" strokeWidth={2} />
+                </motion.button>
+              )}
+            </AnimatePresence>
+
+            <button
+              type="button"
+              onClick={() => setActiveTab('vault')}
+              aria-label="Open full MP3 Vault view"
+              title="Open full MP3 Vault"
+              className="flex h-[30px] w-[30px] cursor-pointer items-center justify-center rounded-full bg-[#F5F5F7] text-[#27272A] transition hover:bg-[#111112] hover:text-white"
+            >
+              <ArrowUpRight className="h-3.5 w-3.5" strokeWidth={2} />
+            </button>
+          </div>
+        </div>
+
+        {/* Filter Pills */}
+        <div
+          role="tablist"
+          aria-label="Filter tracks in vault"
+          className="studio-scroll-x flex flex-nowrap items-center gap-1.5 overflow-x-auto sm:flex-wrap sm:overflow-visible"
+        >
+          {VAULT_FILTERS.map((filter) => {
+            const active = vaultFilter === filter;
+            const badgeNum =
+              filter === 'MP3s' && mp3Count > 0
+                ? mp3Count
+                : filter === 'Favorites' && favCount > 0
+                  ? favCount
+                  : null;
+
+            return (
+              <button
+                key={filter}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                onClick={() => setVaultFilter(filter)}
+                className={`inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-full px-3 py-[7px] text-[11.5px] leading-none transition-all duration-150 lg:py-[5px] ${
+                  active
+                    ? 'bg-[#111112] font-medium text-white shadow-[0_3px_10px_rgba(17,17,18,0.16)]'
+                    : 'bg-[#F5F5F7] font-normal text-[#52525B] hover:bg-[#EBEBEF] hover:text-[#111112]'
+                }`}
+              >
+                <span>{filter}</span>
+                {badgeNum !== null && (
+                  <span
+                    className={`rounded-full px-1.5 py-[1px] text-[9.5px] font-semibold tabular-nums ${
+                      active ? 'bg-white/20 text-white' : 'bg-white text-[#76767E]'
+                    }`}
+                  >
+                    {badgeNum}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Scrollable Track Rows */}
+      <div className="studio-scroll-light -mx-1.5 max-h-[380px] min-h-0 flex-1 space-y-1.5 overflow-y-auto px-1.5 pt-2.5 lg:max-h-none">
+        {filteredTracks.length === 0 ? (
+          <div className="flex h-full min-h-[168px] flex-col items-center justify-center rounded-[20px] border border-dashed border-black/[0.09] bg-[#FAFAFB] px-5 py-6 text-center">
+            <span className="flex h-10 w-10 items-center justify-center rounded-2xl bg-[#FFF2EA] text-[#FF5D0A]">
+              <Disc3 className="h-5 w-5" />
+            </span>
+            <p className="mt-2.5 font-display text-[13.5px] font-semibold text-[#111112]">
+              {tracks.length === 0
+                ? 'Your Vault is empty'
+                : vaultFilter === 'MP3s'
+                  ? 'No downloaded MP3s yet'
+                  : vaultFilter === 'Demos'
+                    ? 'No studio demos in Vault'
+                    : vaultFilter === 'Favorites'
+                      ? 'No favorite tracks yet'
+                      : 'No tracks match your filter'}
+            </p>
+            <p className="mt-1 max-w-[250px] text-[11.5px] leading-relaxed text-[#76767E]">
+              {tracks.length === 0
+                ? 'Paste an audio link above, drop local MP3s, or restore the built-in studio masters.'
+                : vaultFilter === 'MP3s'
+                  ? 'Paste a YouTube, SoundCloud, or .mp3 link above—or drop audio files right in.'
+                  : vaultFilter === 'Demos'
+                    ? 'Restore the 4 built-in studio masters anytime.'
+                    : 'Clear your filter or spin a studio master to build your crate.'}
+            </p>
+            <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
+              {(tracks.length === 0 || vaultFilter === 'MP3s') && (
+                <button
+                  type="button"
+                  onClick={() => void pasteFromClipboard()}
+                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-full bg-[#FF5D0A] px-3.5 py-1.5 text-[11.5px] font-semibold text-white shadow-[0_6px_14px_rgba(255,93,10,0.28)] transition hover:bg-[#E84900]"
+                >
+                  <ClipboardPaste className="h-3.5 w-3.5" />
+                  <span>Paste Link</span>
+                </button>
+              )}
+              {(tracks.length === 0 || vaultFilter === 'Demos') && (
+                <button
+                  type="button"
+                  onClick={restoreDemoTracks}
+                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-full bg-[#111112] px-3.5 py-1.5 text-[11.5px] font-medium text-white transition hover:bg-[#27272A]"
+                >
+                  <RotateCcw className="h-3 w-3" />
+                  <span>Restore Demos</span>
+                </button>
+              )}
+              {isFiltered && tracks.length > 0 && (
+                <button
+                  type="button"
+                  onClick={resetFilters}
+                  className="cursor-pointer rounded-full bg-[#111112] px-3.5 py-1.5 text-[11.5px] font-medium text-white transition hover:bg-[#27272A]"
+                >
+                  Show all tracks
+                </button>
+              )}
+            </div>
+          </div>
+        ) : (
+          filteredTracks.map((track) => {
+            const isCurrent = track.id === currentTrackId;
+            const isSpinning = isCurrent && isPlaying;
+            const sourceMeta = SOURCE_BADGE[track.sourceType];
+            const canDownload = track.sourceType !== 'demo' && Boolean(track.downloadUrl);
+
+            return (
+              <div
+                key={track.id}
+                role="button"
+                tabIndex={0}
+                onClick={() => handleRowActivate(track)}
+                onContextMenu={(e) => openTrackContextMenu(track.id, e)}
+                onPointerDown={(e) => beginLongPress(track.id, e)}
+                onPointerUp={clearLongPress}
+                onPointerLeave={clearLongPress}
+                onPointerCancel={clearLongPress}
+                onPointerMove={(e) => {
+                  if (e.pointerType !== 'mouse' && Math.abs(e.movementY) + Math.abs(e.movementX) > 6) {
+                    clearLongPress();
+                  }
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    handleRowActivate(track);
+                  }
+                }}
+                aria-label={`${isSpinning ? 'Pause' : 'Play'} ${track.title} by ${track.artist}`}
+                className={`group flex cursor-pointer touch-pan-y items-center gap-2 rounded-[17px] p-2 transition-all duration-150 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#FF5D0A] sm:gap-2.5 ${
+                  isCurrent
+                    ? 'bg-[#FFF5EF] ring-1 ring-[#FF5D0A]/30 shadow-[0_4px_14px_rgba(255,93,10,0.08)]'
+                    : 'bg-transparent hover:bg-[#F6F6F8]'
+                }`}
+              >
+                {/* Cover Art Thumbnail + Live Animated Equalizer Overlay */}
+                <div className="relative h-[44px] w-[44px] shrink-0 overflow-hidden rounded-[12px] bg-[#16161A] ring-1 ring-black/[0.08]">
+                  <img
+                    src={track.coverUrl}
+                    alt={track.title}
+                    draggable={false}
+                    onError={(e) => {
+                      e.currentTarget.src = './assets/artwork-cover.png';
+                    }}
+                    className={`h-full w-full object-cover transition-transform duration-300 ${
+                      isSpinning ? 'scale-105' : 'group-hover:scale-105'
+                    }`}
+                  />
+
+                  {isSpinning ? (
+                    <div className="absolute inset-0 flex items-center justify-center gap-[3px] bg-black/52 backdrop-blur-[1px]">
+                      <span className="animate-eq-1 h-4 w-[3px] rounded-full bg-[#FF5D0A]" />
+                      <span className="animate-eq-2 h-4 w-[3px] rounded-full bg-[#FF5D0A]" />
+                      <span className="animate-eq-3 h-4 w-[3px] rounded-full bg-[#FF5D0A]" />
+                    </div>
+                  ) : (
+                    <div
+                      className={`absolute inset-0 flex items-center justify-center bg-black/42 transition-opacity duration-150 ${
+                        isCurrent ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'
+                      }`}
+                    >
+                      <Play className="h-4 w-4 translate-x-[1px] fill-white text-white" />
+                    </div>
+                  )}
+                </div>
+
+                {/* Track Title, Source Badge, Artist & Meta */}
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-1.5">
+                    <p
+                      className={`truncate font-display text-[13.5px] font-semibold leading-snug tracking-[-0.015em] ${
+                        isCurrent ? 'text-[#FF5D0A]' : 'text-[#111112]'
+                      }`}
+                    >
+                      {track.title}
+                    </p>
+                    <span
+                      className={`shrink-0 rounded-full px-1.5 py-[2px] text-[9px] font-bold uppercase tracking-wider ${sourceMeta.className}`}
+                    >
+                      {sourceMeta.label}
+                    </span>
+                  </div>
+
+                  <div className="mt-0.5 flex items-center gap-1.5 text-[11px] text-[#76767E]">
+                    <span className="truncate">{track.artist}</span>
+                    <span className="text-[#C4C4CA]">·</span>
+                    <span className="shrink-0 tabular-nums">{track.bpm} BPM</span>
+                    <span className="text-[#C4C4CA]">·</span>
+                    <span className="shrink-0 tabular-nums">{formatDuration(track.duration)}</span>
+                  </div>
+                </div>
+
+                {/* Row Action Buttons */}
+                <div className="flex shrink-0 items-center gap-1">
+                  {/* Quick Play/Pause indicator on active row hover */}
+                  {isSpinning && (
+                    <span
+                      aria-hidden="true"
+                      className="hidden h-7 w-7 items-center justify-center rounded-full bg-[#FF5D0A]/12 text-[#FF5D0A] group-hover:flex"
+                    >
+                      <Pause className="h-3.5 w-3.5 fill-current" />
+                    </span>
+                  )}
+
+                  {/* Favorite Heart */}
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      void toggleFavorite(track.id);
+                    }}
+                    aria-label={
+                      track.favorite
+                        ? `Remove ${track.title} from favorites`
+                        : `Favorite ${track.title}`
+                    }
+                    title={track.favorite ? 'Remove from favorites' : 'Add to favorites'}
+                    className={`flex h-7 w-7 cursor-pointer items-center justify-center rounded-full transition ${
+                      track.favorite
+                        ? 'text-[#FF5D0A] hover:bg-[#FF5D0A]/12'
+                        : 'text-[#B4B4BC] hover:bg-black/[0.05] hover:text-[#111112]'
+                    }`}
+                  >
+                    <Heart
+                      className={`h-3.5 w-3.5 ${track.favorite ? 'fill-[#FF5D0A]' : ''}`}
+                      strokeWidth={2}
+                    />
+                  </button>
+
+                  {/* 1-Click Save .mp3 for Downloaded / Uploaded Tracks */}
+                  {canDownload && track.downloadUrl && (
+                    <a
+                      href={track.downloadUrl}
+                      download={`${toSafeFilename(track.title)}.mp3`}
+                      onClick={(e) => e.stopPropagation()}
+                      aria-label={`Download ${track.title} as MP3`}
+                      title="Save .mp3"
+                      className="flex h-7 w-7 items-center justify-center rounded-full bg-[#111112] text-white shadow-xs transition hover:scale-105 hover:bg-[#FF5D0A]"
+                    >
+                      <Download className="h-3.5 w-3.5" strokeWidth={2.1} />
+                    </a>
+                  )}
+
+                  {/* Universal Delete Button (desktop; touch users use the ⋮ menu / long-press) */}
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      void deleteTrack(track.id);
+                    }}
+                    aria-label={`Remove ${track.title}`}
+                    title="Remove track"
+                    className={`hidden h-7 w-7 cursor-pointer items-center justify-center rounded-full text-[#A1A1AA] transition hover:bg-[#FDE2DD] hover:text-[#C44536] lg:flex ${
+                      track.sourceType === 'demo'
+                        ? 'opacity-0 focus-visible:opacity-100 group-hover:opacity-100'
+                        : 'opacity-80 group-hover:opacity-100'
+                    }`}
+                  >
+                    <Trash2 className="h-3.5 w-3.5" strokeWidth={2} />
+                  </button>
+
+                  {/* Touch-friendly ⋮ track menu trigger (Remove Track, Favorite, Save .MP3) */}
+                  <button
+                    type="button"
+                    onPointerDown={(e) => e.stopPropagation()}
+                    onClick={(e) => openTrackContextMenu(track.id, e)}
+                    aria-label={`More actions for ${track.title}`}
+                    title="More actions"
+                    className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-full text-[#76767E] transition hover:bg-black/[0.06] hover:text-[#111112] lg:h-7 lg:w-7 lg:text-[#B4B4BC] lg:opacity-0 lg:focus-visible:opacity-100 lg:group-hover:opacity-100"
+                  >
+                    <MoreVertical className="h-4 w-4 lg:h-3.5 lg:w-3.5" strokeWidth={2} />
+                  </button>
+                </div>
+              </div>
+            );
+          })
+        )}
+      </div>
+    </section>
+  );
+};

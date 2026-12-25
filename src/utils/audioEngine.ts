@@ -1,0 +1,996 @@
+import type { DspSettings, RealtimeAudioMetrics, StudioTrack } from '../types/studio';
+import { DSP_PRESETS } from '../data/mockData';
+
+/**
+ * STUDIO Real-Time Web Audio DSP Engine
+ * -------------------------------------------------------------------------
+ * Supports BOTH:
+ * 1) Real streamed / uploaded audio URLs (/api/tracks/:id/stream or blob URLs)
+ *    via HTMLAudioElement (crossOrigin="anonymous") -> MediaElementAudioSourceNode
+ * 2) 4 rich, distinct procedural studio demo masters routed through the EXACT
+ *    same real-time DSP rack so EQ, Tape Warmth, Studio Reverb, Vinyl Crackle,
+ *    Playback Speed, A-B Loop, Scratch Nudge, and 60fps FFT visualizers work
+ *    identically on both real MP3s and built-in masters!
+ */
+
+export interface AudioEngineStateSnapshot {
+  trackId: string | null;
+  isPlaying: boolean;
+  currentTime: number;
+  duration: number;
+}
+
+type StateListener = (snapshot: AudioEngineStateSnapshot) => void;
+type EndedListener = () => void;
+
+interface DemoGroovePreset {
+  bpm: number;
+  chords: number[][];
+  bass: number[];
+  arp: number[];
+  swing: number;
+  padType: OscillatorType;
+  fourOnFloor: boolean;
+}
+
+const DEMO_PRESETS: DemoGroovePreset[] = [
+  // 0: Solar Pulse — 118 BPM punchy analog indie-electronic (Fm9 -> Dbmaj9 -> Eb6 -> Cm9)
+  {
+    bpm: 118,
+    chords: [
+      [53, 56, 60, 63, 67],
+      [49, 53, 56, 60, 63],
+      [51, 55, 58, 60, 63],
+      [48, 51, 55, 58, 62],
+    ],
+    bass: [41, 37, 39, 36],
+    arp: [65, 68, 72, 75, 72, 68, 70, 67],
+    swing: 0.02,
+    padType: 'triangle',
+    fourOnFloor: false,
+  },
+  // 1: Midnight Tape 04 — 92 BPM warm dusty boom-bap lo-fi hip hop (Cm9 -> Abmaj9 -> Fm9 -> G7)
+  {
+    bpm: 92,
+    chords: [
+      [48, 51, 55, 58, 62],
+      [44, 48, 51, 55, 58],
+      [41, 44, 48, 51, 55],
+      [43, 47, 50, 53, 56],
+    ],
+    bass: [36, 44, 41, 43],
+    arp: [60, 63, 67, 70, 67, 63, 62, 58],
+    swing: 0.06,
+    padType: 'triangle',
+    fourOnFloor: false,
+  },
+  // 2: Velvet Drift — 104 BPM lush neo-soul / R&B Rhodes (Am9 -> Fmaj9 -> Dm9 -> E7sus4)
+  {
+    bpm: 104,
+    chords: [
+      [57, 60, 64, 67, 71],
+      [53, 57, 60, 64, 67],
+      [50, 53, 57, 60, 64],
+      [52, 57, 59, 62, 64],
+    ],
+    bass: [45, 41, 38, 40],
+    arp: [69, 72, 76, 79, 76, 72, 74, 71],
+    swing: 0.035,
+    padType: 'sine',
+    fourOnFloor: false,
+  },
+  // 3: Chrome Echo — 126 BPM sleek Berlin melodic house (Em9 -> Cmaj9 -> Gmaj7 -> Bm7)
+  {
+    bpm: 126,
+    chords: [
+      [52, 55, 59, 62, 66],
+      [48, 52, 55, 59, 62],
+      [55, 59, 62, 66, 69],
+      [47, 50, 54, 57, 62],
+    ],
+    bass: [40, 36, 43, 35],
+    arp: [64, 67, 71, 74, 76, 74, 71, 67],
+    swing: 0.01,
+    padType: 'sawtooth',
+    fourOnFloor: true,
+  },
+];
+
+function midiToFreq(midi: number): number {
+  return 440 * Math.pow(2, (midi - 69) / 12);
+}
+
+function createTapeWaveShaperCurve(warmth: number): Float32Array<ArrayBuffer> {
+  const samples = 1024;
+  const curve = new Float32Array(new ArrayBuffer(samples * 4));
+  const drive = 1 + Math.max(0, Math.min(1, warmth)) * 4.2;
+  const norm = Math.tanh(drive);
+  for (let i = 0; i < samples; i++) {
+    const x = (i * 2) / (samples - 1) - 1;
+    curve[i] = Math.tanh(x * drive) / norm;
+  }
+  return curve;
+}
+
+function createStudioReverbImpulse(
+  ctx: AudioContext,
+  durationSec = 2.4,
+  decay = 2.6,
+): AudioBuffer {
+  const rate = ctx.sampleRate;
+  const length = Math.floor(rate * durationSec);
+  const impulse = ctx.createBuffer(2, length, rate);
+
+  for (let ch = 0; ch < 2; ch++) {
+    const data = impulse.getChannelData(ch);
+    let lp = 0;
+    for (let i = 0; i < length; i++) {
+      const env = Math.pow(1 - i / length, decay);
+      const white = Math.random() * 2 - 1;
+      // Gentle warm damping filter on reverb tail
+      lp = lp * 0.72 + white * 0.28;
+      // Subtle early reflections
+      const early = i < rate * 0.055 && i % Math.floor(rate * 0.013) < 4 ? 1.45 : 1;
+      data[i] = lp * env * early * 0.65;
+    }
+  }
+  return impulse;
+}
+
+function createVinylCrackleBuffer(ctx: AudioContext, seconds = 3.0): AudioBuffer {
+  const rate = ctx.sampleRate;
+  const length = Math.floor(rate * seconds);
+  const buffer = ctx.createBuffer(1, length, rate);
+  const data = buffer.getChannelData(0);
+
+  let pink = 0;
+  for (let i = 0; i < length; i++) {
+    const w = Math.random() * 2 - 1;
+    pink = pink * 0.92 + w * 0.08;
+    let pop = 0;
+    if (Math.random() < 0.00075) {
+      pop = (Math.random() * 2 - 1) * (0.45 + Math.random() * 0.55);
+    }
+    data[i] = pink * 0.14 + pop;
+  }
+  return buffer;
+}
+
+class StudioDspAudioEngine {
+  private ctx: AudioContext | null = null;
+  private inputBus: GainNode | null = null;
+  private lowFilter: BiquadFilterNode | null = null;
+  private midFilter: BiquadFilterNode | null = null;
+  private highFilter: BiquadFilterNode | null = null;
+  private warmthFilter: BiquadFilterNode | null = null;
+  private tapeShaper: WaveShaperNode | null = null;
+  private dryGain: GainNode | null = null;
+  private wetGain: GainNode | null = null;
+  private convolver: ConvolverNode | null = null;
+  private crackleGain: GainNode | null = null;
+  private crackleSource: AudioBufferSourceNode | null = null;
+  private masterGain: GainNode | null = null;
+  private analyser: AnalyserNode | null = null;
+  private analyserL: AnalyserNode | null = null;
+  private analyserR: AnalyserNode | null = null;
+  private noiseBuffer: AudioBuffer | null = null;
+
+  // Media element for real MP3/WAV/stream playback
+  private mediaEl: HTMLAudioElement | null = null;
+  private mediaSourceNode: MediaElementAudioSourceNode | null = null;
+  private currentMediaSrc: string | null = null;
+
+  // Playback state
+  private mode: 'demo' | 'media' = 'demo';
+  private trackId: string | null = null;
+  private demoPresetIdx = 0;
+  private isPlaying = false;
+  private currentTime = 0;
+  private duration = 198;
+  private volume = 0.85;
+  private muted = false;
+  private dsp: DspSettings = { ...DSP_PRESETS.Original };
+  private loopA: number | null = null;
+  private loopB: number | null = null;
+
+  // Demo scheduler state
+  private stepIndex = 0;
+  private nextStepTime = 0;
+  private lastTickMs = 0;
+  private schedulerTimer: number | null = null;
+  private uiTimer: number | null = null;
+
+  // Pre-allocated 60fps metrics buffers (ZERO GC per frame)
+  private bins = new Uint8Array(128);
+  private wave = new Uint8Array(256);
+  private leftBuf = new Uint8Array(64);
+  private rightBuf = new Uint8Array(64);
+  private smoothBass = 0;
+  private smoothMid = 0;
+  private smoothTreble = 0;
+  private smoothVuL = 0;
+  private smoothVuR = 0;
+
+  private stateListeners = new Set<StateListener>();
+  private endedListeners = new Set<EndedListener>();
+
+  constructor() {
+    this.wave.fill(128);
+  }
+
+  private ensureMediaElement(): HTMLAudioElement | null {
+    if (typeof window === 'undefined') return null;
+    if (!this.mediaEl) {
+      const el = new Audio();
+      el.crossOrigin = 'anonymous';
+      el.preload = 'auto';
+
+      // Allow pitch shifting when speed changes (for authentic Slowed + Reverb!)
+      const pitchEl = el as HTMLAudioElement & {
+        preservesPitch?: boolean;
+        mozPreservesPitch?: boolean;
+        webkitPreservesPitch?: boolean;
+      };
+      pitchEl.preservesPitch = false;
+      pitchEl.mozPreservesPitch = false;
+      pitchEl.webkitPreservesPitch = false;
+
+      el.addEventListener('loadedmetadata', () => {
+        if (Number.isFinite(el.duration) && el.duration > 0) {
+          this.duration = el.duration;
+          this.emitState();
+        }
+      });
+
+      el.addEventListener('ended', () => {
+        if (this.mode !== 'media') return;
+        this.isPlaying = false;
+        this.stopLoops();
+        this.applyCrackleGain();
+        this.emitState();
+        this.fireEnded();
+      });
+
+      this.mediaEl = el;
+    }
+    return this.mediaEl;
+  }
+
+  private ensureContext(): boolean {
+    if (typeof window === 'undefined') return false;
+    try {
+      const AudioCtx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext?: typeof AudioContext })
+          .webkitAudioContext;
+      if (!AudioCtx) return false;
+
+      if (!this.ctx) {
+        const ctx = new AudioCtx();
+        this.ctx = ctx;
+
+        this.inputBus = ctx.createGain();
+        this.inputBus.gain.value = 0.92;
+
+        // 3-band mastering EQ
+        this.lowFilter = ctx.createBiquadFilter();
+        this.lowFilter.type = 'lowshelf';
+        this.lowFilter.frequency.value = 100;
+
+        this.midFilter = ctx.createBiquadFilter();
+        this.midFilter.type = 'peaking';
+        this.midFilter.frequency.value = 1000;
+        this.midFilter.Q.value = 1.05;
+
+        this.highFilter = ctx.createBiquadFilter();
+        this.highFilter.type = 'highshelf';
+        this.highFilter.frequency.value = 8000;
+
+        // Analog Warmth Lowpass + Soft Tape Saturation
+        this.warmthFilter = ctx.createBiquadFilter();
+        this.warmthFilter.type = 'lowpass';
+        this.warmthFilter.Q.value = 0.65;
+
+        this.tapeShaper = ctx.createWaveShaper();
+        this.tapeShaper.oversample = '2x';
+
+        // Dry / Convolver Studio Reverb parallel bus
+        this.dryGain = ctx.createGain();
+        this.wetGain = ctx.createGain();
+        this.convolver = ctx.createConvolver();
+        this.convolver.buffer = createStudioReverbImpulse(ctx, 2.4, 2.65);
+
+        // Dynamics glue compressor + Master Gain
+        const compressor = ctx.createDynamicsCompressor();
+        compressor.threshold.value = -12;
+        compressor.knee.value = 18;
+        compressor.ratio.value = 3.6;
+        compressor.attack.value = 0.005;
+        compressor.release.value = 0.14;
+
+        this.masterGain = ctx.createGain();
+
+        // Master AnalyserNode (fftSize=256 -> 128 bins + 256 waveform samples)
+        this.analyser = ctx.createAnalyser();
+        this.analyser.fftSize = 256;
+        this.analyser.smoothingTimeConstant = 0.78;
+
+        // Stereo L/R split analysers for true stereo VU meters
+        const splitter = ctx.createChannelSplitter(2);
+        this.analyserL = ctx.createAnalyser();
+        this.analyserL.fftSize = 128;
+        this.analyserL.smoothingTimeConstant = 0.72;
+
+        this.analyserR = ctx.createAnalyser();
+        this.analyserR.fftSize = 128;
+        this.analyserR.smoothingTimeConstant = 0.72;
+
+        // Wire the full DSP chain
+        this.inputBus.connect(this.lowFilter);
+        this.lowFilter.connect(this.midFilter);
+        this.midFilter.connect(this.highFilter);
+        this.highFilter.connect(this.warmthFilter);
+        this.warmthFilter.connect(this.tapeShaper);
+
+        this.tapeShaper.connect(this.dryGain);
+        this.tapeShaper.connect(this.convolver);
+        this.convolver.connect(this.wetGain);
+
+        this.dryGain.connect(compressor);
+        this.wetGain.connect(compressor);
+
+        // Vinyl crackle loop routed gently into master bus
+        const crackleFilter = ctx.createBiquadFilter();
+        crackleFilter.type = 'bandpass';
+        crackleFilter.frequency.value = 2600;
+        crackleFilter.Q.value = 0.6;
+
+        this.crackleGain = ctx.createGain();
+        this.crackleGain.gain.value = 0;
+
+        this.crackleSource = ctx.createBufferSource();
+        this.crackleSource.buffer = createVinylCrackleBuffer(ctx, 3.0);
+        this.crackleSource.loop = true;
+        this.crackleSource.connect(crackleFilter);
+        crackleFilter.connect(this.crackleGain);
+        this.crackleGain.connect(compressor);
+        this.crackleSource.start();
+
+        compressor.connect(this.masterGain);
+        this.masterGain.connect(this.analyser);
+        this.analyser.connect(ctx.destination);
+
+        this.masterGain.connect(splitter);
+        splitter.connect(this.analyserL, 0);
+        splitter.connect(this.analyserR, 1);
+
+        // Pre-build short noise buffer for synth snares & hats
+        const nLen = Math.floor(ctx.sampleRate * 0.25);
+        this.noiseBuffer = ctx.createBuffer(1, nLen, ctx.sampleRate);
+        const nData = this.noiseBuffer.getChannelData(0);
+        for (let i = 0; i < nLen; i++) {
+          nData[i] = Math.random() * 2 - 1;
+        }
+
+        // Attach HTMLAudioElement into inputBus once
+        const mediaEl = this.ensureMediaElement();
+        if (mediaEl && !this.mediaSourceNode) {
+          this.mediaSourceNode = ctx.createMediaElementSource(mediaEl);
+          this.mediaSourceNode.connect(this.inputBus);
+        }
+
+        this.applyDspToNodes();
+        this.applyMasterVolume();
+      }
+
+      if (this.ctx.state === 'suspended') {
+        void this.ctx.resume().catch(() => {});
+      }
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  private applyMasterVolume(): void {
+    if (!this.masterGain || !this.ctx) return;
+    const target = this.muted ? 0 : Math.max(0, Math.min(1, this.volume)) * 0.88;
+    this.masterGain.gain.setTargetAtTime(target, this.ctx.currentTime, 0.02);
+  }
+
+  private applyCrackleGain(): void {
+    if (!this.crackleGain || !this.ctx) return;
+    const active = this.isPlaying && this.dsp.vinylCrackle;
+    this.crackleGain.gain.setTargetAtTime(active ? 0.085 : 0, this.ctx.currentTime, 0.06);
+  }
+
+  private applyDspToNodes(): void {
+    if (this.mediaEl) {
+      this.mediaEl.playbackRate = Math.max(0.55, Math.min(1.45, this.dsp.speed));
+    }
+
+    if (!this.ctx) return;
+    const now = this.ctx.currentTime;
+
+    if (this.lowFilter) {
+      this.lowFilter.gain.setTargetAtTime(this.dsp.low, now, 0.025);
+    }
+    if (this.midFilter) {
+      this.midFilter.gain.setTargetAtTime(this.dsp.mid, now, 0.025);
+    }
+    if (this.highFilter) {
+      this.highFilter.gain.setTargetAtTime(this.dsp.high, now, 0.025);
+    }
+    if (this.warmthFilter) {
+      // Exponential sweep: 20kHz (crisp) -> 2.4kHz (warm vintage tape)
+      const w = Math.max(0, Math.min(1, this.dsp.warmth));
+      const cutoff = 20000 * Math.pow(2400 / 20000, w);
+      this.warmthFilter.frequency.setTargetAtTime(cutoff, now, 0.03);
+    }
+    if (this.tapeShaper) {
+      this.tapeShaper.curve = createTapeWaveShaperCurve(this.dsp.warmth);
+    }
+    if (this.dryGain && this.wetGain) {
+      const r = Math.max(0, Math.min(1, this.dsp.reverb));
+      this.dryGain.gain.setTargetAtTime(1 - r * 0.42, now, 0.03);
+      this.wetGain.gain.setTargetAtTime(r * 0.92, now, 0.03);
+    }
+    this.applyCrackleGain();
+  }
+
+  // -------------------- Procedural Demo Synth Voices --------------------
+
+  private triggerKick(time: number, accent = 1): void {
+    if (!this.ctx || !this.inputBus) return;
+    const speedScale = Math.max(0.65, Math.min(1.3, this.dsp.speed));
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(148 * speedScale, time);
+    osc.frequency.exponentialRampToValueAtTime(42 * speedScale, time + 0.095);
+
+    gain.gain.setValueAtTime(0.76 * accent, time);
+    gain.gain.exponentialRampToValueAtTime(0.001, time + 0.25);
+
+    osc.connect(gain);
+    gain.connect(this.inputBus);
+    osc.start(time);
+    osc.stop(time + 0.26);
+  }
+
+  private triggerSnare(time: number, accent = 1): void {
+    if (!this.ctx || !this.inputBus || !this.noiseBuffer) return;
+    const speedScale = Math.max(0.7, Math.min(1.3, this.dsp.speed));
+
+    const noise = this.ctx.createBufferSource();
+    noise.buffer = this.noiseBuffer;
+
+    const filter = this.ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(1950 * speedScale, time);
+    filter.Q.value = 1.05;
+
+    const nGain = this.ctx.createGain();
+    nGain.gain.setValueAtTime(0.32 * accent, time);
+    nGain.gain.exponentialRampToValueAtTime(0.001, time + 0.14);
+
+    noise.connect(filter);
+    filter.connect(nGain);
+    nGain.connect(this.inputBus);
+    noise.start(time);
+    noise.stop(time + 0.15);
+
+    const body = this.ctx.createOscillator();
+    const bGain = this.ctx.createGain();
+    body.type = 'triangle';
+    body.frequency.setValueAtTime(195 * speedScale, time);
+    body.frequency.exponentialRampToValueAtTime(112 * speedScale, time + 0.06);
+    bGain.gain.setValueAtTime(0.24 * accent, time);
+    bGain.gain.exponentialRampToValueAtTime(0.001, time + 0.095);
+
+    body.connect(bGain);
+    bGain.connect(this.inputBus);
+    body.start(time);
+    body.stop(time + 0.1);
+  }
+
+  private triggerHat(time: number, open = false): void {
+    if (!this.ctx || !this.inputBus || !this.noiseBuffer) return;
+    const noise = this.ctx.createBufferSource();
+    noise.buffer = this.noiseBuffer;
+
+    const hp = this.ctx.createBiquadFilter();
+    hp.type = 'highpass';
+    hp.frequency.setValueAtTime(7400, time);
+
+    const gain = this.ctx.createGain();
+    const dur = open ? 0.13 : 0.042;
+    gain.gain.setValueAtTime(open ? 0.12 : 0.075, time);
+    gain.gain.exponentialRampToValueAtTime(0.001, time + dur);
+
+    noise.connect(hp);
+    hp.connect(gain);
+    gain.connect(this.inputBus);
+    noise.start(time);
+    noise.stop(time + dur + 0.01);
+  }
+
+  private triggerBass(time: number, midi: number, dur: number): void {
+    if (!this.ctx || !this.inputBus) return;
+    const osc = this.ctx.createOscillator();
+    const lp = this.ctx.createBiquadFilter();
+    const gain = this.ctx.createGain();
+
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(midiToFreq(midi) * this.dsp.speed, time);
+
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(340, time);
+    lp.frequency.exponentialRampToValueAtTime(130, time + dur);
+
+    gain.gain.setValueAtTime(0.001, time);
+    gain.gain.linearRampToValueAtTime(0.34, time + 0.014);
+    gain.gain.exponentialRampToValueAtTime(0.001, time + dur);
+
+    osc.connect(lp);
+    lp.connect(gain);
+    gain.connect(this.inputBus);
+    osc.start(time);
+    osc.stop(time + dur + 0.02);
+  }
+
+  private triggerChord(
+    time: number,
+    notes: number[],
+    dur: number,
+    oscType: OscillatorType,
+  ): void {
+    if (!this.ctx || !this.inputBus) return;
+    const filter = this.ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(oscType === 'sawtooth' ? 1450 : 2100, time);
+    filter.frequency.exponentialRampToValueAtTime(720, time + dur);
+
+    const chordGain = this.ctx.createGain();
+    chordGain.gain.setValueAtTime(0.001, time);
+    chordGain.gain.linearRampToValueAtTime(
+      (oscType === 'sawtooth' ? 0.12 : 0.19) / Math.max(notes.length * 0.45, 1),
+      time + 0.028,
+    );
+    chordGain.gain.exponentialRampToValueAtTime(0.001, time + dur);
+
+    filter.connect(chordGain);
+    chordGain.connect(this.inputBus);
+
+    notes.forEach((midi, idx) => {
+      if (!this.ctx) return;
+      const osc = this.ctx.createOscillator();
+      osc.type = oscType;
+      osc.frequency.setValueAtTime(midiToFreq(midi) * this.dsp.speed, time);
+      osc.detune.setValueAtTime((idx - 2) * 4.2, time);
+      osc.connect(filter);
+      osc.start(time);
+      osc.stop(time + dur + 0.04);
+    });
+  }
+
+  private triggerPluck(time: number, midi: number, dur: number): void {
+    if (!this.ctx || !this.inputBus) return;
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(midiToFreq(midi) * this.dsp.speed, time);
+
+    gain.gain.setValueAtTime(0.001, time);
+    gain.gain.linearRampToValueAtTime(0.095, time + 0.008);
+    gain.gain.exponentialRampToValueAtTime(0.001, time + dur);
+
+    osc.connect(gain);
+    gain.connect(this.inputBus);
+    osc.start(time);
+    osc.stop(time + dur + 0.02);
+  }
+
+  private scheduleDemoStep(step: number, time: number): void {
+    const preset = DEMO_PRESETS[this.demoPresetIdx % DEMO_PRESETS.length];
+    const effectiveBpm = preset.bpm * Math.max(0.55, Math.min(1.45, this.dsp.speed));
+    const sixteenth = 60 / effectiveBpm / 4;
+    const stepInBar = step % 16;
+    const barIdx = Math.floor(step / 16) % preset.chords.length;
+    const t = stepInBar % 2 === 1 ? time + sixteenth * preset.swing : time;
+
+    // Kick
+    if (preset.fourOnFloor) {
+      if (stepInBar % 4 === 0) this.triggerKick(t, stepInBar === 0 ? 1 : 0.9);
+    } else if (stepInBar === 0 || stepInBar === 6 || stepInBar === 10) {
+      this.triggerKick(t, stepInBar === 0 ? 1 : 0.84);
+    }
+
+    // Snare / Clap
+    if (stepInBar === 4 || stepInBar === 12) {
+      this.triggerSnare(t, 1);
+    } else if (!preset.fourOnFloor && stepInBar === 15) {
+      this.triggerSnare(t, 0.34);
+    }
+
+    // Hi-hats
+    if (preset.fourOnFloor) {
+      if (stepInBar % 4 === 2) this.triggerHat(t, true);
+      else if (stepInBar % 2 === 1) this.triggerHat(t, false);
+    } else if (stepInBar % 2 === 0) {
+      this.triggerHat(t, stepInBar === 14);
+    }
+
+    // Warm chords
+    if (stepInBar === 0) {
+      this.triggerChord(t, preset.chords[barIdx], sixteenth * 9.5, preset.padType);
+    } else if (stepInBar === 10) {
+      this.triggerChord(t, preset.chords[barIdx], sixteenth * 4.5, preset.padType);
+    }
+
+    // Tight bassline
+    if (stepInBar === 0 || stepInBar === 6 || stepInBar === 10 || (preset.fourOnFloor && stepInBar === 14)) {
+      const bassRoot = preset.bass[barIdx];
+      const offset = stepInBar === 10 ? 7 : stepInBar === 14 ? 5 : 0;
+      this.triggerBass(t, bassRoot + offset, sixteenth * (stepInBar === 0 ? 4.0 : 2.5));
+    }
+
+    // Subtle melodic studio synth pluck on off-beats
+    if (stepInBar === 2 || stepInBar === 7 || stepInBar === 11 || stepInBar === 14) {
+      const arpNote = preset.arp[(barIdx * 2 + Math.floor(stepInBar / 4)) % preset.arp.length];
+      this.triggerPluck(t, arpNote, sixteenth * 2.2);
+    }
+  }
+
+  private runDemoScheduler(): void {
+    if (!this.isPlaying || this.mode !== 'demo' || !this.ctx) return;
+    const preset = DEMO_PRESETS[this.demoPresetIdx % DEMO_PRESETS.length];
+    const effectiveBpm = preset.bpm * Math.max(0.55, Math.min(1.45, this.dsp.speed));
+    const sixteenth = 60 / effectiveBpm / 4;
+
+    while (this.nextStepTime < this.ctx.currentTime + 0.14) {
+      this.scheduleDemoStep(this.stepIndex, this.nextStepTime);
+      this.nextStepTime += sixteenth;
+      this.stepIndex += 1;
+    }
+  }
+
+  private enforceLoop(): void {
+    if (
+      this.loopA !== null &&
+      this.loopB !== null &&
+      this.loopB > this.loopA + 0.25 &&
+      this.currentTime >= this.loopB
+    ) {
+      this.seek(this.loopA);
+    }
+  }
+
+  private startLoops(): void {
+    this.stopLoops();
+    this.lastTickMs = performance.now();
+
+    if (this.mode === 'demo' && this.ctx) {
+      this.nextStepTime = this.ctx.currentTime + 0.04;
+      this.schedulerTimer = window.setInterval(() => this.runDemoScheduler(), 42);
+    }
+
+    this.uiTimer = window.setInterval(() => {
+      if (!this.isPlaying) return;
+
+      if (this.mode === 'media' && this.mediaEl) {
+        this.currentTime = this.mediaEl.currentTime || 0;
+        if (Number.isFinite(this.mediaEl.duration) && this.mediaEl.duration > 0) {
+          this.duration = this.mediaEl.duration;
+        }
+        this.enforceLoop();
+      } else {
+        const now = performance.now();
+        const deltaSec = ((now - this.lastTickMs) / 1000) * this.dsp.speed;
+        this.lastTickMs = now;
+        this.currentTime += deltaSec;
+
+        this.enforceLoop();
+
+        if (this.currentTime >= this.duration) {
+          this.currentTime = this.duration;
+          this.isPlaying = false;
+          this.stopLoops();
+          this.applyCrackleGain();
+          this.emitState();
+          this.fireEnded();
+          return;
+        }
+      }
+
+      this.emitState();
+    }, 80);
+  }
+
+  private stopLoops(): void {
+    if (this.schedulerTimer !== null) {
+      window.clearInterval(this.schedulerTimer);
+      this.schedulerTimer = null;
+    }
+    if (this.uiTimer !== null) {
+      window.clearInterval(this.uiTimer);
+      this.uiTimer = null;
+    }
+  }
+
+  private emitState(): void {
+    const snap = this.getSnapshot();
+    this.stateListeners.forEach((fn) => fn(snap));
+  }
+
+  private fireEnded(): void {
+    this.endedListeners.forEach((fn) => fn());
+  }
+
+  // -------------------- Public Controls --------------------
+
+  public loadTrack(track: StudioTrack, autoPlay = false): void {
+    const wasSame = this.trackId === track.id;
+    this.trackId = track.id;
+    this.duration = Math.max(1, track.duration || 180);
+    this.loopA = null;
+    this.loopB = null;
+
+    if (track.audioUrl) {
+      this.mode = 'media';
+      this.stopLoops();
+      const el = this.ensureMediaElement();
+      if (el) {
+        if (!wasSame || this.currentMediaSrc !== track.audioUrl) {
+          el.pause();
+          el.src = track.audioUrl;
+          el.currentTime = 0;
+          el.playbackRate = Math.max(0.55, Math.min(1.45, this.dsp.speed));
+          this.currentMediaSrc = track.audioUrl;
+          this.currentTime = 0;
+        }
+      }
+    } else {
+      this.mode = 'demo';
+      this.demoPresetIdx = track.demoPreset ?? 0;
+      if (this.mediaEl) {
+        this.mediaEl.pause();
+      }
+      if (!wasSame) {
+        this.currentTime = 0;
+        this.stepIndex = 0;
+      }
+    }
+
+    if (autoPlay) {
+      this.play();
+    } else {
+      this.isPlaying = false;
+      this.stopLoops();
+      this.applyCrackleGain();
+      this.emitState();
+    }
+  }
+
+  public play(): void {
+    this.ensureContext();
+    if (this.currentTime >= this.duration - 0.15) {
+      this.currentTime = 0;
+      if (this.mode === 'media' && this.mediaEl) {
+        this.mediaEl.currentTime = 0;
+      }
+    }
+
+    this.isPlaying = true;
+    this.applyMasterVolume();
+    this.applyDspToNodes();
+
+    if (this.mode === 'media' && this.mediaEl) {
+      this.mediaEl.playbackRate = Math.max(0.55, Math.min(1.45, this.dsp.speed));
+      void this.mediaEl.play().catch(() => {
+        // Keep visualizer state graceful if autoplay is temporarily gated
+      });
+    }
+
+    this.startLoops();
+    this.emitState();
+  }
+
+  public pause(): void {
+    this.isPlaying = false;
+    this.stopLoops();
+    if (this.mediaEl) {
+      this.mediaEl.pause();
+    }
+    this.applyCrackleGain();
+    this.emitState();
+  }
+
+  public togglePlay(): void {
+    if (this.isPlaying) {
+      this.pause();
+    } else {
+      this.play();
+    }
+  }
+
+  public seek(seconds: number): void {
+    const clamped = Math.max(0, Math.min(this.duration, seconds));
+    this.currentTime = clamped;
+    if (this.mode === 'media' && this.mediaEl) {
+      try {
+        this.mediaEl.currentTime = clamped;
+      } catch {
+        // Ignore if metadata not loaded yet
+      }
+    } else {
+      const preset = DEMO_PRESETS[this.demoPresetIdx % DEMO_PRESETS.length];
+      const sixteenth = 60 / preset.bpm / 4;
+      this.stepIndex = Math.floor(clamped / sixteenth);
+    }
+    this.emitState();
+  }
+
+  public nudgeTime(deltaSec: number): void {
+    this.seek(this.currentTime + deltaSec);
+  }
+
+  public setVolume(volume: number): void {
+    this.volume = Math.max(0, Math.min(1, volume));
+    this.applyMasterVolume();
+  }
+
+  public setMuted(muted: boolean): void {
+    this.muted = muted;
+    this.applyMasterVolume();
+  }
+
+  public setDsp(dsp: DspSettings): void {
+    this.dsp = { ...dsp };
+    this.applyDspToNodes();
+  }
+
+  public setLoop(loopA: number | null, loopB: number | null): void {
+    this.loopA = loopA;
+    this.loopB = loopB;
+  }
+
+  public stop(): void {
+    this.isPlaying = false;
+    this.stopLoops();
+    if (this.mediaEl) {
+      this.mediaEl.pause();
+    }
+    this.applyCrackleGain();
+    this.emitState();
+  }
+
+  public getSnapshot(): AudioEngineStateSnapshot {
+    return {
+      trackId: this.trackId,
+      isPlaying: this.isPlaying,
+      currentTime: this.currentTime,
+      duration: this.duration,
+    };
+  }
+
+  public subscribe(listener: StateListener): () => void {
+    this.stateListeners.add(listener);
+    return () => {
+      this.stateListeners.delete(listener);
+    };
+  }
+
+  public onEnded(listener: EndedListener): () => void {
+    this.endedListeners.add(listener);
+    return () => {
+      this.endedListeners.delete(listener);
+    };
+  }
+
+  /**
+   * 60fps real-time audio telemetry for Canvas visualizers (ZERO React re-renders).
+   */
+  public getRealtimeMetrics(): RealtimeAudioMetrics {
+    let hasLiveEnergy = false;
+
+    if (this.isPlaying && this.analyser && !this.muted && this.volume > 0.01) {
+      this.analyser.getByteFrequencyData(this.bins);
+      this.analyser.getByteTimeDomainData(this.wave);
+
+      let sum = 0;
+      for (let i = 0; i < 48; i++) sum += this.bins[i];
+      hasLiveEnergy = sum > 24;
+    }
+
+    if (hasLiveEnergy && this.analyserL && this.analyserR) {
+      // Genuine Web Audio FFT + stereo L/R VU readings
+      let bassSum = 0;
+      for (let i = 0; i < 6; i++) bassSum += this.bins[i];
+      let midSum = 0;
+      for (let i = 6; i < 28; i++) midSum += this.bins[i];
+      let trebleSum = 0;
+      for (let i = 28; i < 72; i++) trebleSum += this.bins[i];
+
+      const bass = Math.min(1, bassSum / (6 * 230));
+      const mid = Math.min(1, midSum / (22 * 200));
+      const treble = Math.min(1, trebleSum / (44 * 170));
+
+      this.analyserL.getByteTimeDomainData(this.leftBuf);
+      this.analyserR.getByteTimeDomainData(this.rightBuf);
+
+      let peakL = 0;
+      let peakR = 0;
+      for (let i = 0; i < this.leftBuf.length; i++) {
+        const dL = Math.abs(this.leftBuf[i] - 128) / 128;
+        const dR = Math.abs(this.rightBuf[i] - 128) / 128;
+        if (dL > peakL) peakL = dL;
+        if (dR > peakR) peakR = dR;
+      }
+
+      this.smoothBass = this.smoothBass * 0.45 + bass * 0.55;
+      this.smoothMid = this.smoothMid * 0.5 + mid * 0.5;
+      this.smoothTreble = this.smoothTreble * 0.5 + treble * 0.5;
+      this.smoothVuL = this.smoothVuL * 0.55 + Math.min(1, peakL * 1.65) * 0.45;
+      this.smoothVuR = this.smoothVuR * 0.55 + Math.min(1, peakR * 1.65) * 0.45;
+    } else if (this.isPlaying) {
+      // Musical beat-synchronized harmonic fallback (e.g. muted playback or headless QA)
+      const preset = DEMO_PRESETS[this.demoPresetIdx % DEMO_PRESETS.length];
+      const bpm = preset.bpm * this.dsp.speed;
+      const t = performance.now() / 1000;
+      const beatPhase = (t * (bpm / 60)) % 1;
+      const kickPulse = Math.pow(Math.max(0, 1 - beatPhase * 2.8), 2.2);
+      const eqBassBoost = 1 + this.dsp.low / 20;
+      const eqHighBoost = 1 + this.dsp.high / 20;
+
+      for (let i = 0; i < this.bins.length; i++) {
+        const norm = i / this.bins.length;
+        const harmonic =
+          Math.exp(-norm * 3.1) * (0.45 + 0.55 * kickPulse) * eqBassBoost +
+          0.26 * Math.pow(0.5 + 0.5 * Math.sin(t * 5.8 + i * 0.34), 2) * (1 - norm * 0.5) +
+          0.14 * Math.abs(Math.sin(t * 11.4 + i * 0.72)) * eqHighBoost;
+        this.bins[i] = Math.min(255, Math.max(8, Math.floor(harmonic * 220)));
+      }
+
+      for (let i = 0; i < this.wave.length; i++) {
+        const x = i / this.wave.length;
+        const sig =
+          Math.sin(x * Math.PI * 6 + t * 14) * (0.38 + kickPulse * 0.32) +
+          Math.sin(x * Math.PI * 18 - t * 23) * 0.16;
+        this.wave[i] = Math.min(255, Math.max(0, Math.round(128 + sig * 92)));
+      }
+
+      this.smoothBass = Math.min(1, 0.32 + kickPulse * 0.62);
+      this.smoothMid = Math.min(1, 0.36 + 0.28 * Math.abs(Math.sin(t * 4.4)));
+      this.smoothTreble = Math.min(1, 0.24 + 0.3 * Math.abs(Math.cos(t * 7.8)));
+      this.smoothVuL = Math.min(1, 0.42 + kickPulse * 0.48);
+      this.smoothVuR = Math.min(1, 0.39 + kickPulse * 0.46 + 0.05 * Math.sin(t * 9));
+    } else {
+      // Smooth idle decay when paused
+      for (let i = 0; i < this.bins.length; i++) {
+        this.bins[i] = Math.floor(this.bins[i] * 0.84);
+      }
+      for (let i = 0; i < this.wave.length; i++) {
+        this.wave[i] = Math.round(128 + (this.wave[i] - 128) * 0.8);
+      }
+      this.smoothBass *= 0.84;
+      this.smoothMid *= 0.84;
+      this.smoothTreble *= 0.84;
+      this.smoothVuL *= 0.82;
+      this.smoothVuR *= 0.82;
+    }
+
+    return {
+      bins: this.bins,
+      wave: this.wave,
+      bass: this.smoothBass,
+      mid: this.smoothMid,
+      treble: this.smoothTreble,
+      vuLeft: this.smoothVuL,
+      vuRight: this.smoothVuR,
+    };
+  }
+}
+
+export const audioEngine = new StudioDspAudioEngine();
+export type { StudioDspAudioEngine };

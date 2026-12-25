@@ -1,0 +1,156 @@
+export type NavTab = 'deck' | 'vault' | 'downloader' | 'fx' | 'settings';
+
+export type VisualizerMode = 'vinyl' | 'oscilloscope' | 'spectrum3d' | 'orbital';
+
+export type TrackSourceType = 'demo' | 'youtube' | 'soundcloud' | 'direct' | 'upload';
+
+export type VaultFilter = 'All' | 'MP3s' | 'Demos' | 'Favorites';
+
+export type RepeatMode = 'off' | 'all' | 'one';
+
+export type DspPresetName =
+  | 'Original'
+  | 'Slowed + Reverb'
+  | 'Club Bass'
+  | 'Lo-Fi Tape'
+  | 'Vocal Air'
+  | 'Custom';
+
+export interface StudioTrack {
+  id: string;
+  title: string;
+  artist: string;
+  album?: string;
+  genre: string;
+  bpm: number;
+  duration: number;
+  coverUrl: string;
+  audioUrl?: string;
+  downloadUrl?: string;
+  sourceType: TrackSourceType;
+  sourceUrl?: string;
+  sizeBytes?: number;
+  favorite: boolean;
+  createdAt: string;
+  /** Built-in procedural demo groove preset index (0..3) when audioUrl is absent */
+  demoPreset?: number;
+  /** Normalized waveform peak array (0.08..1.0) for interactive scrubber */
+  peaks: number[];
+}
+
+export type DownloadJobStatus = 'queued' | 'fetching' | 'converting' | 'done' | 'error';
+
+export interface BackendTrackPayload {
+  id: string;
+  title: string;
+  artist?: string;
+  sourceUrl?: string;
+  sourceType?: 'youtube' | 'soundcloud' | 'direct' | 'upload';
+  filename?: string;
+  mimeType?: string;
+  sizeBytes?: number;
+  duration?: number;
+  coverUrl?: string | null;
+  audioUrl: string;
+  downloadUrl: string;
+  createdAt?: string;
+  favorite?: boolean;
+}
+
+export interface DownloadJob {
+  id: string;
+  url: string;
+  status: DownloadJobStatus;
+  progress: number;
+  stage: string;
+  title?: string;
+  artist?: string;
+  thumbnail?: string;
+  track?: StudioTrack;
+  error?: string;
+  createdAt: string;
+}
+
+export interface BackendHealth {
+  ok: boolean;
+  checking: boolean;
+  capabilities: {
+    ytDlp: boolean;
+    ffmpeg: boolean;
+    directAudio: boolean;
+  };
+  ytDlpVersion?: string | null;
+  trackCount?: number;
+}
+
+export interface DspSettings {
+  /** Low-shelf EQ at 100Hz in dB (-12..+12) */
+  low: number;
+  /** Mid peaking EQ at 1kHz in dB (-12..+12) */
+  mid: number;
+  /** High-shelf EQ at 8kHz in dB (-12..+12) */
+  high: number;
+  /** Convolver Studio Reverb wet mix (0..1) */
+  reverb: number;
+  /** Analog tape warmth / low-pass & soft saturation (0..1) */
+  warmth: number;
+  /** Playback rate / vinyl pitch speed (0.55..1.45) */
+  speed: number;
+  /** Subtle analog vinyl crackle generator */
+  vinylCrackle: boolean;
+  /** Current preset name */
+  preset: DspPresetName;
+}
+
+export interface RealtimeAudioMetrics {
+  /** 128 FFT frequency magnitude bins (0..255) */
+  bins: Uint8Array;
+  /** 256 time-domain oscilloscope samples (0..255, center 128) */
+  wave: Uint8Array;
+  /** Normalized low-end energy (0..1) */
+  bass: number;
+  /** Normalized mid-band energy (0..1) */
+  mid: number;
+  /** Normalized high-band energy (0..1) */
+  treble: number;
+  /** Left channel stereo VU level (0..1) */
+  vuLeft: number;
+  /** Right channel stereo VU level (0..1) */
+  vuRight: number;
+}
+
+export interface NotificationItem {
+  id: string;
+  title: string;
+  description: string;
+  time: string;
+  unread: boolean;
+  type: 'download' | 'upload' | 'system' | 'fx';
+  trackId?: string;
+}
+
+export interface ToastMessage {
+  id: string;
+  text: string;
+  type: 'info' | 'success' | 'warning';
+}
+
+export interface TrackContextMenuState {
+  trackId: string;
+  x: number;
+  y: number;
+}
+
+export interface StudioSettings {
+  studioName: string;
+  userName: string;
+  userRole: string;
+  userAvatar: string;
+  ambientGlow: boolean;
+  autoPasteClipboard: boolean;
+  downloadQuality: '320kbps MP3 (Best)' | '256kbps MP3' | '192kbps MP3 (Fast)';
+  autoPlayDownloaded: boolean;
+  navExpanded: boolean;
+  /** Optional companion MP3 server base URL (e.g. https://my-studio-api.example.com). Blank uses same-origin /api. */
+  apiBaseUrl: string;
+}

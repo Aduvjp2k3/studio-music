@@ -1,0 +1,769 @@
+import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+import fsp from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { Readable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
+import { fileURLToPath } from 'node:url';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+export const SERVER_DIR = __dirname;
+export const PROJECT_DIR = path.resolve(SERVER_DIR, '..');
+export const DOWNLOADS_DIR = path.join(PROJECT_DIR, 'downloads');
+export const LIBRARY_PATH = path.join(DOWNLOADS_DIR, 'library.json');
+export const BIN_DIR = path.join(SERVER_DIR, 'bin');
+
+const MAX_DIRECT_BYTES = 200 * 1024 * 1024; // 200 MB
+
+export const AUDIO_EXT_TO_MIME = {
+  '.mp3': 'audio/mpeg',
+  '.wav': 'audio/wav',
+  '.ogg': 'audio/ogg',
+  '.oga': 'audio/ogg',
+  '.m4a': 'audio/mp4',
+  '.mp4': 'audio/mp4',
+  '.flac': 'audio/flac',
+  '.aac': 'audio/aac',
+  '.opus': 'audio/opus',
+  '.webm': 'audio/webm',
+};
+
+export const MIME_TO_AUDIO_EXT = {
+  'audio/mpeg': '.mp3',
+  'audio/mp3': '.mp3',
+  'audio/wav': '.wav',
+  'audio/wave': '.wav',
+  'audio/x-wav': '.wav',
+  'audio/ogg': '.ogg',
+  'application/ogg': '.ogg',
+  'audio/mp4': '.m4a',
+  'audio/x-m4a': '.m4a',
+  'audio/m4a': '.m4a',
+  'audio/flac': '.flac',
+  'audio/x-flac': '.flac',
+  'audio/aac': '.aac',
+  'audio/x-aac': '.aac',
+  'audio/opus': '.opus',
+  'audio/webm': '.webm',
+};
+
+export const IMAGE_EXT_TO_MIME = {
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.png': 'image/png',
+  '.webp': 'image/webp',
+};
+
+let cachedCapabilities = null;
+
+function runCommandProbe(cmd, args, timeoutMs = 6000) {
+  return new Promise((resolve) => {
+    let stdout = '';
+    let stderr = '';
+    let settled = false;
+
+    const finish = (ok, code = null) => {
+      if (settled) return;
+      settled = true;
+      resolve({ ok, code, stdout: stdout.trim(), stderr: stderr.trim() });
+    };
+
+    let child;
+    try {
+      child = spawn(cmd, args, {
+        shell: false,
+        windowsHide: true,
+        stdio: ['ignore', 'pipe', 'pipe'],
+      });
+    } catch {
+      finish(false);
+      return;
+    }
+
+    const timer = setTimeout(() => {
+      try {
+        child.kill();
+      } catch {
+        // ignore
+      }
+      finish(false);
+    }, timeoutMs);
+
+    child.stdout?.on('data', (chunk) => {
+      if (stdout.length < 16384) stdout += chunk.toString('utf8');
+    });
+    child.stderr?.on('data', (chunk) => {
+      if (stderr.length < 16384) stderr += chunk.toString('utf8');
+    });
+
+    child.on('error', () => {
+      clearTimeout(timer);
+      finish(false);
+    });
+
+    child.on('close', (code) => {
+      clearTimeout(timer);
+      finish(code === 0, code);
+    });
+  });
+}
+
+function getCandidateUserYtDlpPaths() {
+  const candidates = [];
+  const localBin = path.join(BIN_DIR, process.platform === 'win32' ? 'yt-dlp.exe' : 'yt-dlp');
+  candidates.push(localBin);
+
+  if (process.platform === 'win32') {
+    const appData = process.env.APPDATA || path.join(os.homedir(), 'AppData', 'Roaming');
+    const pythonDir = path.join(appData, 'Python');
+    try {
+      if (fs.existsSync(pythonDir)) {
+        for (const entry of fs.readdirSync(pythonDir)) {
+          const candidate = path.join(pythonDir, entry, 'Scripts', 'yt-dlp.exe');
+          if (fs.existsSync(candidate)) candidates.push(candidate);
+        }
+      }
+    } catch {
+      // ignore
+    }
+  }
+  return candidates;
+}
+
+export async function detectCapabilities(forceRefresh = false) {
+  if (cachedCapabilities && !forceRefresh) {
+    return cachedCapabilities;
+  }
+
+  let ytDlpRunner = null;
+  let ytDlpVersion = null;
+
+  const ytCandidates = [
+    ...getCandidateUserYtDlpPaths().map((cmd) => ({ cmd, prefixArgs: [] })),
+    { cmd: 'yt-dlp', prefixArgs: [] },
+    { cmd: 'py', prefixArgs: ['-m', 'yt_dlp'] },
+    { cmd: 'python', prefixArgs: ['-m', 'yt_dlp'] },
+    { cmd: 'python3', prefixArgs: ['-m', 'yt_dlp'] },
+  ];
+
+  for (const candidate of ytCandidates) {
+    if (path.isAbsolute(candidate.cmd) && !fs.existsSync(candidate.cmd)) {
+      continue;
+    }
+    const res = await runCommandProbe(candidate.cmd, [...candidate.prefixArgs, '--version']);
+    if (res.ok && res.stdout) {
+      ytDlpRunner = candidate;
+      ytDlpVersion = res.stdout.split(/\r?\n/)[0].trim();
+      break;
+    }
+  }
+
+  let ffmpegPath = null;
+  let ffmpegDir = null;
+
+  const localFfmpeg = path.join(BIN_DIR, process.platform === 'win32' ? 'ffmpeg.exe' : 'ffmpeg');
+  if (fs.existsSync(localFfmpeg)) {
+    const res = await runCommandProbe(localFfmpeg, ['-version']);
+    if (res.ok) {
+      ffmpegPath = localFfmpeg;
+      ffmpegDir = BIN_DIR;
+    }
+  }
+
+  if (!ffmpegPath) {
+    const res = await runCommandProbe('ffmpeg', ['-version']);
+    if (res.ok) {
+      ffmpegPath = 'ffmpeg';
+      ffmpegDir = null;
+    }
+  }
+
+  if (!ffmpegPath) {
+    for (const pyCmd of ['py', 'python', 'python3']) {
+      const probe = await runCommandProbe(pyCmd, [
+        '-c',
+        'import imageio_ffmpeg; print(imageio_ffmpeg.get_ffmpeg_exe())',
+      ]);
+      if (probe.ok && probe.stdout) {
+        const discovered = probe.stdout.split(/\r?\n/)[0].trim();
+        if (discovered && fs.existsSync(discovered)) {
+          try {
+            await fsp.mkdir(BIN_DIR, { recursive: true });
+            await fsp.copyFile(discovered, localFfmpeg);
+            const verify = await runCommandProbe(localFfmpeg, ['-version']);
+            if (verify.ok) {
+              ffmpegPath = localFfmpeg;
+              ffmpegDir = BIN_DIR;
+              break;
+            }
+          } catch {
+            const verify = await runCommandProbe(discovered, ['-version']);
+            if (verify.ok) {
+              ffmpegPath = discovered;
+              ffmpegDir = null;
+              break;
+            }
+          }
+        }
+      }
+    }
+  }
+
+  cachedCapabilities = {
+    ytDlp: Boolean(ytDlpRunner),
+    ffmpeg: Boolean(ffmpegPath),
+    directAudio: true,
+    ytDlpVersion,
+    ytDlpRunner,
+    ffmpegPath,
+    ffmpegDir,
+  };
+
+  return cachedCapabilities;
+}
+
+export function validateAndNormalizeUrl(rawUrl) {
+  if (typeof rawUrl !== 'string') {
+    return { ok: false, error: 'URL must be a string' };
+  }
+  const trimmed = rawUrl.trim();
+  if (!trimmed) {
+    return { ok: false, error: 'URL is required' };
+  }
+  if (trimmed.length > 2048) {
+    return { ok: false, error: 'URL is too long' };
+  }
+  if (/[\x00-\x1F\x7F\s"'`|;<>\\]/.test(trimmed) || trimmed.includes('$(')) {
+    return { ok: false, error: 'URL contains invalid or unsafe characters' };
+  }
+
+  let parsed;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return { ok: false, error: 'Invalid URL format' };
+  }
+
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    return { ok: false, error: 'Only http:// and https:// URLs are supported' };
+  }
+  if (!parsed.hostname) {
+    return { ok: false, error: 'URL must include a valid hostname' };
+  }
+
+  return { ok: true, url: parsed.toString(), parsed };
+}
+
+export function detectSourceType(urlString) {
+  try {
+    const { hostname } = new URL(urlString);
+    const host = hostname.toLowerCase();
+    if (
+      host === 'youtu.be' ||
+      host === 'youtube.com' ||
+      host.endsWith('.youtube.com')
+    ) {
+      return 'youtube';
+    }
+    if (
+      host === 'soundcloud.com' ||
+      host.endsWith('.soundcloud.com') ||
+      host === 'snd.sc' ||
+      host === 'on.soundcloud.com'
+    ) {
+      return 'soundcloud';
+    }
+  } catch {
+    // ignore
+  }
+  return 'direct';
+}
+
+export function isLikelyDirectAudioUrl(parsedUrl) {
+  const ext = path.extname(parsedUrl.pathname || '').toLowerCase();
+  return Boolean(AUDIO_EXT_TO_MIME[ext]);
+}
+
+export function sanitizeFilenameSegment(input, fallback = 'studio-track') {
+  const cleaned = String(input || '')
+    .replace(/[<>:"/\\|?*\x00-\x1F]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 120);
+  return cleaned || fallback;
+}
+
+export function parseTitleAndArtistFromFilename(rawName) {
+  let base = String(rawName || '').trim();
+  try {
+    base = decodeURIComponent(base);
+  } catch {
+    // keep raw
+  }
+  base = path.basename(base);
+  const ext = path.extname(base);
+  if (ext) {
+    base = base.slice(0, -ext.length);
+  }
+  base = base.replace(/[_]+/g, ' ').replace(/\s+/g, ' ').trim();
+
+  if (!base) {
+    return { title: 'Untitled Track', artist: 'Studio Vault' };
+  }
+
+  const dashMatch = base.match(/^(.+?)\s+[-–—]\s+(.+)$/);
+  if (dashMatch) {
+    const artist = dashMatch[1].trim();
+    const title = dashMatch[2].trim();
+    if (artist && title) {
+      return { title, artist };
+    }
+  }
+
+  return { title: base, artist: 'Local Import' };
+}
+
+export function getMimeTypeForExt(ext) {
+  return AUDIO_EXT_TO_MIME[String(ext || '').toLowerCase()] || 'audio/mpeg';
+}
+
+export function getExtForMimeOrName(mimeType, filename) {
+  const cleanMime = String(mimeType || '').split(';')[0].trim().toLowerCase();
+  const fromName = path.extname(String(filename || '')).toLowerCase();
+  if (fromName && AUDIO_EXT_TO_MIME[fromName]) {
+    return fromName;
+  }
+  if (cleanMime && MIME_TO_AUDIO_EXT[cleanMime]) {
+    return MIME_TO_AUDIO_EXT[cleanMime];
+  }
+  return '.mp3';
+}
+
+export async function probeAudioDuration(filePath) {
+  const caps = await detectCapabilities();
+  if (!caps.ffmpeg || !caps.ffmpegPath) {
+    return 0;
+  }
+  const res = await runCommandProbe(caps.ffmpegPath, ['-i', filePath], 5000);
+  const output = `${res.stderr}\n${res.stdout}`;
+  const match = output.match(/Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)/);
+  if (!match) return 0;
+  const hours = Number(match[1]);
+  const minutes = Number(match[2]);
+  const seconds = Number(match[3]);
+  const total = hours * 3600 + minutes * 60 + seconds;
+  return Number.isFinite(total) && total > 0 ? Math.round(total * 10) / 10 : 0;
+}
+
+function parseFilenameFromContentDisposition(header) {
+  if (!header) return null;
+  const utf8Match = header.match(/filename\*\s*=\s*UTF-8''([^;]+)/i);
+  if (utf8Match) {
+    try {
+      return decodeURIComponent(utf8Match[1].trim().replace(/^"|"$/g, ''));
+    } catch {
+      return utf8Match[1].trim();
+    }
+  }
+  const plainMatch = header.match(/filename\s*=\s*"?([^";]+)"?/i);
+  if (plainMatch) {
+    return plainMatch[1].trim();
+  }
+  return null;
+}
+
+async function probeRemoteAudioContentType(url) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 5000);
+  try {
+    const res = await fetch(url, {
+      method: 'HEAD',
+      redirect: 'follow',
+      signal: controller.signal,
+      headers: {
+        'User-Agent': 'STUDIO-Music-Downloader/1.0',
+      },
+    });
+    const contentType = (res.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
+    return { ok: res.ok, contentType };
+  } catch {
+    return { ok: false, contentType: '' };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export async function downloadDirectAudio({ id, url, onProgress }) {
+  await fsp.mkdir(DOWNLOADS_DIR, { recursive: true });
+  onProgress?.({ status: 'fetching', progress: 5, stage: 'Connecting to audio source...' });
+
+  const controller = new AbortController();
+  const res = await fetch(url, {
+    method: 'GET',
+    redirect: 'follow',
+    signal: controller.signal,
+    headers: {
+      'User-Agent': 'STUDIO-Music-Downloader/1.0',
+      Accept: 'audio/*,*/*;q=0.8',
+    },
+  });
+
+  if (!res.ok || !res.body) {
+    throw new Error(`Direct audio request failed with HTTP ${res.status}`);
+  }
+
+  const contentType = (res.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
+  if (contentType.startsWith('text/html') || contentType === 'application/json') {
+    throw new Error(`URL returned ${contentType} instead of an audio file`);
+  }
+
+  const totalBytes = Number(res.headers.get('content-length') || '0');
+  if (totalBytes > MAX_DIRECT_BYTES) {
+    throw new Error('Remote audio file exceeds the 200 MB limit');
+  }
+
+  const cdFilename = parseFilenameFromContentDisposition(res.headers.get('content-disposition'));
+  const finalUrl = new URL(res.url || url);
+  const rawName = cdFilename || path.basename(finalUrl.pathname) || `${id}.mp3`;
+  const ext = getExtForMimeOrName(contentType, rawName);
+  const filename = `${id}${ext}`;
+  const outPath = path.join(DOWNLOADS_DIR, filename);
+
+  const parsedMeta = parseTitleAndArtistFromFilename(rawName);
+  const title = parsedMeta.title;
+  const artist = parsedMeta.artist === 'Local Import' ? finalUrl.hostname.replace(/^www\./, '') : parsedMeta.artist;
+
+  onProgress?.({
+    status: 'fetching',
+    progress: 10,
+    stage: 'Downloading audio stream...',
+    title,
+    artist,
+  });
+
+  let received = 0;
+  let lastReported = 10;
+  const webStream = res.body;
+  const nodeReadable = Readable.fromWeb(webStream);
+
+  nodeReadable.on('data', (chunk) => {
+    received += chunk.length;
+    if (received > MAX_DIRECT_BYTES) {
+      nodeReadable.destroy(new Error('Remote audio file exceeds the 200 MB limit'));
+      return;
+    }
+    if (totalBytes > 0) {
+      const pct = Math.min(92, Math.max(10, Math.round(10 + (received / totalBytes) * 82)));
+      if (pct >= lastReported + 2) {
+        lastReported = pct;
+        onProgress?.({
+          status: 'fetching',
+          progress: pct,
+          stage: `Downloading audio (${Math.round((received / totalBytes) * 100)}%)...`,
+        });
+      }
+    }
+  });
+
+  try {
+    await pipeline(nodeReadable, fs.createWriteStream(outPath));
+  } catch (err) {
+    await fsp.unlink(outPath).catch(() => {});
+    throw err;
+  }
+
+  onProgress?.({ status: 'converting', progress: 95, stage: 'Analyzing audio metadata...' });
+
+  const stat = await fsp.stat(outPath);
+  if (stat.size === 0) {
+    await fsp.unlink(outPath).catch(() => {});
+    throw new Error('Downloaded audio file is empty');
+  }
+
+  const duration = await probeAudioDuration(outPath);
+
+  return {
+    id,
+    title,
+    artist,
+    sourceUrl: url,
+    sourceType: 'direct',
+    filename,
+    coverFilename: null,
+    mimeType: getMimeTypeForExt(ext),
+    sizeBytes: stat.size,
+    duration,
+    createdAt: new Date().toISOString(),
+    favorite: false,
+  };
+}
+
+async function cleanupPrefixFiles(prefix, keepNames = new Set()) {
+  try {
+    const files = await fsp.readdir(DOWNLOADS_DIR);
+    for (const file of files) {
+      if (file.startsWith(`${prefix}.`) && !keepNames.has(file)) {
+        await fsp.unlink(path.join(DOWNLOADS_DIR, file)).catch(() => {});
+      }
+    }
+  } catch {
+    // ignore
+  }
+}
+
+export async function downloadWithYtDlp({ id, url, onProgress }) {
+  const caps = await detectCapabilities();
+  if (!caps.ytDlp || !caps.ytDlpRunner) {
+    throw new Error('yt-dlp is not available on this machine. Install yt-dlp to download media platform links.');
+  }
+
+  await fsp.mkdir(DOWNLOADS_DIR, { recursive: true });
+  onProgress?.({ status: 'fetching', progress: 6, stage: 'Resolving media stream with yt-dlp...' });
+
+  const outputTemplate = path.join(DOWNLOADS_DIR, `${id}.%(ext)s`);
+  const args = [
+    ...caps.ytDlpRunner.prefixArgs,
+    '--no-playlist',
+    '--newline',
+    '--progress',
+    '--write-info-json',
+    '--write-thumbnail',
+    '-o',
+    outputTemplate,
+  ];
+
+  if (caps.ffmpeg && (caps.ffmpegDir || caps.ffmpegPath)) {
+    if (caps.ffmpegDir) {
+      args.push('--ffmpeg-location', caps.ffmpegDir);
+    } else if (caps.ffmpegPath && caps.ffmpegPath !== 'ffmpeg') {
+      args.push('--ffmpeg-location', caps.ffmpegPath);
+    }
+    args.push(
+      '--extract-audio',
+      '--audio-format',
+      'mp3',
+      '--audio-quality',
+      '0',
+      '--add-metadata',
+      '--embed-thumbnail',
+      '--convert-thumbnails',
+      'jpg',
+    );
+  } else {
+    args.push('-f', 'bestaudio[ext=m4a]/bestaudio[ext=mp3]/bestaudio');
+  }
+
+  args.push('--', url);
+
+  let stderrTail = '';
+  let lastProgress = 6;
+
+  await new Promise((resolve, reject) => {
+    const child = spawn(caps.ytDlpRunner.cmd, args, {
+      shell: false,
+      windowsHide: true,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+
+    const handleLine = (line) => {
+      const trimmed = line.trim();
+      if (!trimmed) return;
+
+      const dlMatch = trimmed.match(/\[download\]\s+(\d+(?:\.\d+)?)%/i);
+      if (dlMatch) {
+        const rawPct = Math.min(100, Math.max(0, parseFloat(dlMatch[1])));
+        const mapped = Math.min(82, Math.max(lastProgress, Math.round(10 + rawPct * 0.72)));
+        lastProgress = mapped;
+        onProgress?.({
+          status: 'fetching',
+          progress: mapped,
+          stage: `Downloading audio (${Math.round(rawPct)}%)...`,
+        });
+        return;
+      }
+
+      if (/\[ExtractAudio\]/i.test(trimmed)) {
+        lastProgress = Math.max(lastProgress, 86);
+        onProgress?.({
+          status: 'converting',
+          progress: lastProgress,
+          stage: 'Converting to 320kbps MP3...',
+        });
+        return;
+      }
+
+      if (/\[Metadata\]|\[EmbedThumbnail\]|\[ThumbnailsConvertor\]/i.test(trimmed)) {
+        lastProgress = Math.max(lastProgress, 93);
+        onProgress?.({
+          status: 'converting',
+          progress: lastProgress,
+          stage: 'Embedding artwork & metadata...',
+        });
+        return;
+      }
+
+      if (/Downloading webpage|Extracting URL|Downloading (?:tv|ios|android|web|player)/i.test(trimmed)) {
+        lastProgress = Math.max(lastProgress, 8);
+        onProgress?.({
+          status: 'fetching',
+          progress: lastProgress,
+          stage: 'Fetching media metadata...',
+        });
+      }
+    };
+
+    let stdoutBuf = '';
+    child.stdout.on('data', (chunk) => {
+      stdoutBuf += chunk.toString('utf8');
+      const lines = stdoutBuf.split(/\r?\n/);
+      stdoutBuf = lines.pop() || '';
+      for (const line of lines) handleLine(line);
+    });
+
+    let stderrBuf = '';
+    child.stderr.on('data', (chunk) => {
+      const text = chunk.toString('utf8');
+      stderrTail = (stderrTail + text).slice(-4000);
+      stderrBuf += text;
+      const lines = stderrBuf.split(/\r?\n/);
+      stderrBuf = lines.pop() || '';
+      for (const line of lines) handleLine(line);
+    });
+
+    child.on('error', (err) => {
+      reject(new Error(`Failed to execute yt-dlp: ${err.message}`));
+    });
+
+    child.on('close', (code) => {
+      if (stdoutBuf) handleLine(stdoutBuf);
+      if (stderrBuf) handleLine(stderrBuf);
+      if (code === 0) {
+        resolve();
+      } else {
+        const errorLine = stderrTail
+          .split(/\r?\n/)
+          .map((l) => l.trim())
+          .filter((l) => /^ERROR:/i.test(l))
+          .pop();
+        reject(new Error(errorLine || `yt-dlp exited with code ${code}`));
+      }
+    });
+  }).catch(async (err) => {
+    await cleanupPrefixFiles(id);
+    throw err;
+  });
+
+  const files = await fsp.readdir(DOWNLOADS_DIR);
+  const matching = files.filter((f) => f.startsWith(`${id}.`));
+
+  const infoFile = matching.find((f) => f.endsWith('.info.json'));
+  let info = null;
+  if (infoFile) {
+    try {
+      const raw = await fsp.readFile(path.join(DOWNLOADS_DIR, infoFile), 'utf8');
+      info = JSON.parse(raw);
+    } catch {
+      info = null;
+    }
+  }
+
+  let audioFile = matching.find((f) => f === `${id}.mp3`);
+  if (!audioFile) {
+    audioFile = matching.find((f) => {
+      const ext = path.extname(f).toLowerCase();
+      return Boolean(AUDIO_EXT_TO_MIME[ext]);
+    });
+  }
+
+  if (!audioFile) {
+    await cleanupPrefixFiles(id);
+    throw new Error('Download finished but no audio file was produced');
+  }
+
+  const coverFile =
+    matching.find((f) => f === `${id}.jpg`) ||
+    matching.find((f) => {
+      const ext = path.extname(f).toLowerCase();
+      return Boolean(IMAGE_EXT_TO_MIME[ext]);
+    }) ||
+    null;
+
+  const keep = new Set([audioFile]);
+  if (coverFile) keep.add(coverFile);
+  await cleanupPrefixFiles(id, keep);
+
+  const audioPath = path.join(DOWNLOADS_DIR, audioFile);
+  const stat = await fsp.stat(audioPath);
+  const ext = path.extname(audioFile).toLowerCase();
+
+  let title = info?.track || info?.title || 'Downloaded Track';
+  let artist = info?.artist || info?.creator || info?.uploader || info?.channel || 'Unknown Artist';
+  if (typeof title === 'string' && !info?.artist && /\s+[-–—]\s+/.test(title)) {
+    const split = parseTitleAndArtistFromFilename(title);
+    if (split.artist !== 'Local Import') {
+      artist = split.artist;
+      title = split.title;
+    }
+  }
+
+  let duration = Number(info?.duration || 0);
+  if (!Number.isFinite(duration) || duration <= 0) {
+    duration = await probeAudioDuration(audioPath);
+  } else {
+    duration = Math.round(duration * 10) / 10;
+  }
+
+  if (info?.thumbnail || coverFile) {
+    onProgress?.({
+      title,
+      artist,
+      thumbnail: coverFile ? `/api/tracks/${id}/cover` : info?.thumbnail || undefined,
+    });
+  }
+
+  return {
+    id,
+    title: String(title).trim(),
+    artist: String(artist).trim(),
+    sourceUrl: url,
+    sourceType: detectSourceType(url),
+    filename: audioFile,
+    coverFilename: coverFile,
+    mimeType: getMimeTypeForExt(ext),
+    sizeBytes: stat.size,
+    duration,
+    createdAt: new Date().toISOString(),
+    favorite: false,
+  };
+}
+
+export async function downloadAudioFromUrl({ id, url, onProgress }) {
+  const validation = validateAndNormalizeUrl(url);
+  if (!validation.ok) {
+    throw new Error(validation.error);
+  }
+
+  const { url: safeUrl, parsed } = validation;
+  const sourceType = detectSourceType(safeUrl);
+
+  if (isLikelyDirectAudioUrl(parsed)) {
+    return downloadDirectAudio({ id, url: safeUrl, onProgress });
+  }
+
+  if (sourceType === 'direct') {
+    const probe = await probeRemoteAudioContentType(safeUrl);
+    if (
+      probe.ok &&
+      probe.contentType.startsWith('audio/') &&
+      !probe.contentType.includes('mpegurl') &&
+      !probe.contentType.includes('scpls')
+    ) {
+      return downloadDirectAudio({ id, url: safeUrl, onProgress });
+    }
+  }
+
+  return downloadWithYtDlp({ id, url: safeUrl, onProgress });
+}

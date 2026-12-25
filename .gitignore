@@ -1,0 +1,19 @@
+# Dependencies & Build Output
+node_modules/
+dist/
+*.local
+
+# Environment Secrets
+.env
+.env.*
+
+# Runtime Binaries & Downloaded Media (never commit binaries or user MP3s)
+server/bin/
+downloads/*
+!downloads/.gitkeep
+
+# Logs & OS Artifacts
+*.log
+npm-debug.log*
+.DS_Store
+Thumbs.db

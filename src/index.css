@@ -1,0 +1,266 @@
+@import "tailwindcss";
+
+@theme {
+  /* Core Studio Palette */
+  --color-studio-canvas: #F7F7F8;
+  --color-studio-surface: #FFFFFF;
+  --color-studio-orange: #FF5D0A;
+  --color-studio-orange-bright: #FF6A1A;
+  --color-studio-orange-deep: #E84900;
+  --color-studio-orange-soft: #FDE2D2;
+  --color-studio-dark: #0B0B0D;
+  --color-studio-dark-elevated: #141417;
+  --color-studio-dark-card: #19191D;
+  --color-studio-dark-pill: #232327;
+  --color-studio-ink: #111112;
+  --color-studio-muted: #76767E;
+  --color-studio-subtle: #A1A1AA;
+  --color-studio-lime-bg: #DDF7C8;
+  --color-studio-lime-text: #357A19;
+  --color-studio-coral-bg: #FDE2DD;
+  --color-studio-coral-text: #C44536;
+
+  /* Typography */
+  --font-display: "Plus Jakarta Sans", "Inter", system-ui, -apple-system, sans-serif;
+  --font-sans: "Inter", "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+
+  /* Shadows */
+  --shadow-studio-card: 0 2px 14px rgba(17, 17, 18, 0.035), 0 1px 2px rgba(17, 17, 18, 0.02);
+  --shadow-studio-card-hover: 0 12px 30px rgba(17, 17, 18, 0.075), 0 2px 6px rgba(17, 17, 18, 0.03);
+  --shadow-studio-orange: 0 14px 30px rgba(255, 93, 10, 0.3), 0 4px 10px rgba(255, 93, 10, 0.16);
+  --shadow-studio-hardware: 0 22px 54px rgba(0, 0, 0, 0.28), 0 4px 14px rgba(0, 0, 0, 0.14);
+}
+
+:root {
+  color-scheme: light;
+  font-family: var(--font-sans);
+  background-color: #F7F7F8;
+  color: #111112;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  min-height: 100%;
+  margin: 0;
+  padding: 0;
+}
+
+html,
+body {
+  overflow-x: clip;
+}
+
+.pb-safe {
+  padding-bottom: max(1rem, env(safe-area-inset-bottom, 0px));
+}
+
+/* Signature STUDIO light warm-gray canvas with refined ambient orange glow */
+.studio-canvas {
+  background-color: #F7F7F8;
+  background-image:
+    radial-gradient(640px 420px at 96% 5%, rgba(255, 108, 32, 0.085), transparent 68%),
+    radial-gradient(580px 440px at 4% 94%, rgba(255, 96, 18, 0.075), transparent 66%),
+    radial-gradient(480px 320px at 50% 0%, rgba(255, 255, 255, 0.72), transparent 72%);
+  background-attachment: fixed;
+}
+
+.studio-canvas-muted {
+  background-color: #F7F7F8;
+  background-image: none;
+}
+
+/* Anodized matte-black hardware chassis surface for the Turntable Console */
+.studio-hardware-chassis {
+  background:
+    radial-gradient(110% 80% at 50% 0%, rgba(255, 93, 10, 0.09) 0%, rgba(255, 93, 10, 0) 52%),
+    linear-gradient(180deg, #121215 0%, #0B0B0D 45%, #09090B 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.08),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.6),
+    0 22px 52px rgba(10, 10, 12, 0.26);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+/* Recessed hardware OLED bay */
+.studio-hardware-well {
+  background: linear-gradient(180deg, #070709 0%, #0E0E12 100%);
+  box-shadow:
+    inset 0 2px 8px rgba(0, 0, 0, 0.72),
+    0 1px 0 rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.05);
+}
+
+/* Subtle metallic machined rotary knob cap */
+.studio-knob-cap {
+  background:
+    radial-gradient(circle at 35% 28%, #34343B 0%, #1B1B20 55%, #111115 100%);
+  box-shadow:
+    0 6px 14px rgba(0, 0, 0, 0.62),
+    inset 0 1px 1px rgba(255, 255, 255, 0.16),
+    inset 0 -2px 4px rgba(0, 0, 0, 0.65);
+}
+
+.font-display {
+  font-family: var(--font-display);
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Sleek invisible horizontal scrollbar */
+.studio-scroll-x {
+  overflow-x: auto;
+  overflow-y: visible;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+  scroll-behavior: smooth;
+}
+
+.studio-scroll-x::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+/* Minimal sleek light vertical scrollbar for Track Vault */
+.studio-scroll-light {
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(17, 17, 18, 0.14) transparent;
+}
+
+.studio-scroll-light::-webkit-scrollbar {
+  width: 5px;
+}
+
+.studio-scroll-light::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.studio-scroll-light::-webkit-scrollbar-thumb {
+  background: rgba(17, 17, 18, 0.14);
+  border-radius: 9999px;
+}
+
+.studio-scroll-light::-webkit-scrollbar-thumb:hover {
+  background: rgba(17, 17, 18, 0.28);
+}
+
+/* Minimal sleek dark vertical scrollbar for hardware panels & modals */
+.studio-scroll-dark {
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.16) transparent;
+}
+
+.studio-scroll-dark::-webkit-scrollbar {
+  width: 4px;
+}
+
+.studio-scroll-dark::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.studio-scroll-dark::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.16);
+  border-radius: 9999px;
+}
+
+.studio-scroll-dark::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.3);
+}
+
+/* Glassmorphic pill/circle buttons on dark & orange surfaces */
+.glass-on-dark {
+  background: rgba(22, 22, 26, 0.62);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.glass-on-dark:hover {
+  background: rgba(34, 34, 40, 0.78);
+  border-color: rgba(255, 255, 255, 0.18);
+}
+
+.glass-on-orange {
+  background: rgba(255, 255, 255, 0.2);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+}
+
+.glass-on-orange:hover {
+  background: rgba(255, 255, 255, 0.3);
+}
+
+/* Vinyl spin animation for STUDIO logo O */
+@keyframes vinyl-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.animate-vinyl-spin {
+  animation: vinyl-spin 4.2s linear infinite;
+}
+
+/* Playing equalizer bars animation for Track Vault thumbnails */
+@keyframes eq-bar-bounce {
+  0%, 100% {
+    transform: scaleY(0.28);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+}
+
+.animate-eq-1 {
+  animation: eq-bar-bounce 0.68s ease-in-out infinite;
+  transform-origin: bottom;
+}
+
+.animate-eq-2 {
+  animation: eq-bar-bounce 0.52s ease-in-out 0.16s infinite;
+  transform-origin: bottom;
+}
+
+.animate-eq-3 {
+  animation: eq-bar-bounce 0.76s ease-in-out 0.32s infinite;
+  transform-origin: bottom;
+}
+
+/* Tactile orange hardware range slider */
+input[type="range"].studio-range {
+  -webkit-appearance: none;
+  appearance: none;
+  background: transparent;
+  cursor: pointer;
+}
+
+input[type="range"].studio-range::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 9999px;
+  background: rgba(255, 255, 255, 0.16);
+}
+
+input[type="range"].studio-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 12px;
+  height: 12px;
+  border-radius: 9999px;
+  background: #FF5D0A;
+  border: 2px solid #FFFFFF;
+  margin-top: -4px;
+  box-shadow: 0 0 8px rgba(255, 93, 10, 0.65);
+}

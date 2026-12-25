@@ -1,0 +1,1490 @@
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
+import {
+  DEFAULT_SETTINGS,
+  DSP_PRESETS,
+  INITIAL_DEMO_TRACKS,
+  INITIAL_NOTIFICATIONS,
+  generateWaveformPeaks,
+} from '../data/mockData';
+import type {
+  BackendHealth,
+  BackendTrackPayload,
+  DownloadJob,
+  DspPresetName,
+  DspSettings,
+  NavTab,
+  NotificationItem,
+  RepeatMode,
+  StudioSettings,
+  StudioTrack,
+  ToastMessage,
+  TrackContextMenuState,
+  VaultFilter,
+  VisualizerMode,
+} from '../types/studio';
+import { audioEngine, type StudioDspAudioEngine } from '../utils/audioEngine';
+import {
+  deleteLocalVaultTrack,
+  getAllLocalVaultTracks,
+  putLocalVaultTrack,
+  updateLocalVaultTrack,
+  type StoredLocalTrack,
+} from '../utils/localVaultDb';
+
+export const DISMISSED_DEMO_STORAGE_KEY = 'studio.dismissedDemoIds';
+const SETTINGS_STORAGE_KEY = 'studio.settings.v1';
+
+interface BeforeInstallPromptEvent extends Event {
+  readonly platforms: string[];
+  readonly userChoice: Promise<{ outcome: 'accepted' | 'dismissed'; platform: string }>;
+  prompt: () => Promise<void>;
+}
+
+function loadDismissedDemoIds(): Set<string> {
+  if (typeof window === 'undefined') return new Set();
+  try {
+    const raw = window.localStorage.getItem(DISMISSED_DEMO_STORAGE_KEY);
+    if (!raw) return new Set();
+    const parsed = JSON.parse(raw);
+    if (Array.isArray(parsed)) {
+      return new Set(parsed.filter((v): v is string => typeof v === 'string'));
+    }
+  } catch {
+    // Ignore storage read errors in restricted contexts
+  }
+  return new Set();
+}
+
+function saveDismissedDemoIds(ids: Set<string>): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const arr = Array.from(ids);
+    if (arr.length === 0) {
+      window.localStorage.removeItem(DISMISSED_DEMO_STORAGE_KEY);
+    } else {
+      window.localStorage.setItem(DISMISSED_DEMO_STORAGE_KEY, JSON.stringify(arr));
+    }
+  } catch {
+    // Ignore storage write errors
+  }
+}
+
+function loadStoredSettings(): StudioSettings {
+  if (typeof window === 'undefined') return DEFAULT_SETTINGS;
+  try {
+    const raw = window.localStorage.getItem(SETTINGS_STORAGE_KEY);
+    if (!raw) return DEFAULT_SETTINGS;
+    const parsed = JSON.parse(raw) as Partial<StudioSettings>;
+    return {
+      ...DEFAULT_SETTINGS,
+      ...parsed,
+      userAvatar: DEFAULT_SETTINGS.userAvatar,
+      apiBaseUrl: typeof parsed.apiBaseUrl === 'string' ? parsed.apiBaseUrl : '',
+    };
+  } catch {
+    return DEFAULT_SETTINGS;
+  }
+}
+
+function saveStoredSettings(next: StudioSettings): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(next));
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+function detectStandalonePwa(): boolean {
+  if (typeof window === 'undefined') return false;
+  const standaloneMedia = window.matchMedia?.('(display-mode: standalone)').matches ?? false;
+  const iosStandalone =
+    (window.navigator as Navigator & { standalone?: boolean }).standalone === true;
+  return standaloneMedia || iosStandalone;
+}
+
+function probeAudioDuration(url: string): Promise<number | null> {
+  if (typeof window === 'undefined') return Promise.resolve(null);
+  return new Promise((resolve) => {
+    const audio = new Audio();
+    let settled = false;
+    const finish = (val: number | null) => {
+      if (settled) return;
+      settled = true;
+      audio.src = '';
+      resolve(val);
+    };
+    const timer = window.setTimeout(() => finish(null), 4000);
+    audio.preload = 'metadata';
+    audio.onloadedmetadata = () => {
+      window.clearTimeout(timer);
+      finish(Number.isFinite(audio.duration) && audio.duration > 0 ? Math.round(audio.duration) : null);
+    };
+    audio.onerror = () => {
+      window.clearTimeout(timer);
+      finish(null);
+    };
+    audio.src = url;
+  });
+}
+
+export type TrackContextMenuTrigger =
+  | React.MouseEvent
+  | {
+      clientX: number;
+      clientY: number;
+      preventDefault?: () => void;
+      stopPropagation?: () => void;
+    };
+
+export interface StudioContextValue {
+  // Navigation
+  activeTab: NavTab;
+  setActiveTab: (tab: NavTab) => void;
+
+  // Track Vault
+  tracks: StudioTrack[];
+  filteredTracks: StudioTrack[];
+  currentTrack: StudioTrack | null;
+  currentTrackId: string | null;
+  selectTrack: (trackId: string, autoPlay?: boolean) => void;
+  playNext: () => void;
+  playPrev: () => void;
+  deleteTrack: (trackId: string) => Promise<void>;
+  restoreDemoTracks: () => void;
+  toggleFavorite: (trackId: string) => Promise<void>;
+  uploadLocalFiles: (files: FileList | File[]) => Promise<void>;
+
+  // Global Track Right-Click / Touch Context Menu
+  trackContextMenu: TrackContextMenuState | null;
+  openTrackContextMenu: (trackId: string, e: TrackContextMenuTrigger) => void;
+  closeTrackContextMenu: () => void;
+
+  // Clipboard MP3 Downloader & Backend Status
+  downloadJobs: DownloadJob[];
+  startClipboardDownload: (url: string) => Promise<void>;
+  pasteFromClipboard: () => Promise<void>;
+  backendHealth: BackendHealth;
+  refreshBackend: (baseOverride?: string) => Promise<BackendHealth>;
+
+  // Mobile PWA Install Support
+  canInstallPwa: boolean;
+  isStandalonePwa: boolean;
+  installModalOpen: boolean;
+  setInstallModalOpen: (open: boolean) => void;
+  triggerInstallPwa: () => Promise<void>;
+
+  // Transport & Looping
+  isPlaying: boolean;
+  currentTime: number;
+  duration: number;
+  volume: number;
+  setVolume: (v: number) => void;
+  muted: boolean;
+  toggleMute: () => void;
+  shuffle: boolean;
+  toggleShuffle: () => void;
+  repeatMode: RepeatMode;
+  cycleRepeat: () => void;
+  togglePlay: () => void;
+  seekTo: (seconds: number) => void;
+  nudgeScratch: (deltaSec: number) => void;
+  loopA: number | null;
+  loopB: number | null;
+  setLoopA: (sec?: number | null) => void;
+  setLoopB: (sec?: number | null) => void;
+  clearLoop: () => void;
+
+  // Visualizers & Stage Mode
+  visualizerMode: VisualizerMode;
+  setVisualizerMode: (mode: VisualizerMode) => void;
+  stageModeOpen: boolean;
+  setStageModeOpen: (open: boolean) => void;
+
+  // Hardware DSP Rack
+  dsp: DspSettings;
+  updateDsp: (patch: Partial<DspSettings>) => void;
+  applyDspPreset: (preset: Exclude<DspPresetName, 'Custom'>) => void;
+  audioEngine: StudioDspAudioEngine;
+
+  // Vault Search & Filter
+  vaultSearch: string;
+  setVaultSearch: (q: string) => void;
+  vaultFilter: VaultFilter;
+  setVaultFilter: (f: VaultFilter) => void;
+
+  // Notifications, Settings & Toasts
+  notifications: NotificationItem[];
+  unreadNotificationsCount: number;
+  markAllNotificationsRead: () => void;
+  markNotificationRead: (id: string) => void;
+  settings: StudioSettings;
+  updateSettings: (patch: Partial<StudioSettings>) => void;
+  toasts: ToastMessage[];
+  pushToast: (text: string, type?: ToastMessage['type']) => void;
+  dismissToast: (id: string) => void;
+}
+
+const StudioContext = createContext<StudioContextValue | null>(null);
+
+const FALLBACK_COVERS = [
+  './assets/artwork-cover.png',
+  './assets/cover-solar-pulse.png',
+  './assets/cover-midnight-dub.png',
+  './assets/cover-velvet-tape.png',
+  './assets/cover-chrome-echo.png',
+];
+
+const DIRECT_AUDIO_URL_RE = /\.(mp3|wav|ogg|m4a|flac|aac|opus)(\?|#|$)/i;
+
+function extractHttpUrl(raw: string): string | null {
+  const match = raw.trim().match(/https?:\/\/[^\s"'<>]+/i);
+  return match ? match[0] : null;
+}
+
+function normalizeApiBase(rawBase: string): string {
+  return rawBase.trim().replace(/\/+$/, '');
+}
+
+function resolveApiUrl(path: string, apiBase: string): string {
+  const base = normalizeApiBase(apiBase);
+  if (!base) return path;
+  if (/^https?:\/\//i.test(path)) return path;
+  return `${base}${path.startsWith('/') ? path : `/${path}`}`;
+}
+
+function titleFromDirectUrl(url: string): string {
+  try {
+    const parsed = new URL(url);
+    const lastSeg = parsed.pathname.split('/').filter(Boolean).pop() || 'Direct Audio';
+    const decoded = decodeURIComponent(lastSeg);
+    const cleaned = decoded.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').trim();
+    return cleaned || 'Direct Audio';
+  } catch {
+    return 'Direct Audio';
+  }
+}
+
+function mapBackendTrack(raw: BackendTrackPayload, apiBase: string, idx = 0): StudioTrack {
+  const sourceType = raw.sourceType ?? 'direct';
+  const rawCover = raw.coverUrl?.trim();
+  const coverUrl = rawCover
+    ? rawCover.startsWith('/api/')
+      ? resolveApiUrl(rawCover, apiBase)
+      : rawCover
+    : FALLBACK_COVERS[idx % FALLBACK_COVERS.length];
+
+  const genreMap: Record<string, string> = {
+    youtube: 'YouTube MP3',
+    soundcloud: 'SoundCloud',
+    direct: 'Direct Audio',
+    upload: 'Local Master',
+  };
+
+  return {
+    id: raw.id,
+    title: raw.title || 'Untitled Track',
+    artist: raw.artist || 'Imported Audio',
+    genre: genreMap[sourceType] ?? 'Imported',
+    bpm: 112 + ((raw.id.charCodeAt(0) || 0) % 24),
+    duration: typeof raw.duration === 'number' && raw.duration > 0 ? raw.duration : 185,
+    coverUrl,
+    audioUrl: resolveApiUrl(raw.audioUrl, apiBase),
+    downloadUrl: resolveApiUrl(raw.downloadUrl, apiBase),
+    sourceType,
+    sourceUrl: raw.sourceUrl,
+    sizeBytes: raw.sizeBytes,
+    favorite: Boolean(raw.favorite),
+    createdAt: raw.createdAt || new Date().toISOString(),
+    peaks: generateWaveformPeaks(raw.id || raw.title, 72),
+  };
+}
+
+function hydrateStoredLocalTrack(rec: StoredLocalTrack): StudioTrack {
+  let audioUrl = rec.sourceUrl;
+  let downloadUrl = rec.sourceUrl;
+  if (rec.fileBlob) {
+    const blobUrl = URL.createObjectURL(rec.fileBlob);
+    audioUrl = blobUrl;
+    downloadUrl = blobUrl;
+  }
+
+  return {
+    id: rec.id,
+    title: rec.title,
+    artist: rec.artist,
+    genre: rec.genre,
+    bpm: rec.bpm,
+    duration: rec.duration,
+    coverUrl: rec.coverUrl
+      ? rec.coverUrl.replace(/^\/assets\//, './assets/')
+      : './assets/artwork-cover.png',
+    audioUrl,
+    downloadUrl,
+    sourceType: rec.sourceType,
+    sourceUrl: rec.sourceUrl,
+    sizeBytes: rec.sizeBytes,
+    favorite: rec.favorite,
+    createdAt: rec.createdAt,
+    peaks: rec.peaks?.length ? rec.peaks : generateWaveformPeaks(rec.id, 72),
+  };
+}
+
+export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  // Persisted dismissed built-in demo IDs & IndexedDB track IDs
+  const dismissedDemoIdsRef = useRef<Set<string>>(loadDismissedDemoIds());
+  const localVaultIdsRef = useRef<Set<string>>(new Set());
+
+  // Navigation
+  const [activeTab, setActiveTab] = useState<NavTab>('deck');
+
+  // Vault tracks (persisted backend + IndexedDB browser vault + active built-in studio masters)
+  const [tracks, setTracks] = useState<StudioTrack[]>(() =>
+    INITIAL_DEMO_TRACKS.filter((t) => !dismissedDemoIdsRef.current.has(t.id)),
+  );
+  const [currentTrackId, setCurrentTrackId] = useState<string | null>(() => {
+    const first = INITIAL_DEMO_TRACKS.find((t) => !dismissedDemoIdsRef.current.has(t.id));
+    return first ? first.id : null;
+  });
+  const [vaultSearch, setVaultSearch] = useState('');
+  const [vaultFilter, setVaultFilter] = useState<VaultFilter>('All');
+
+  // Global Track Right-Click / Touch Context Menu
+  const [trackContextMenu, setTrackContextMenu] = useState<TrackContextMenuState | null>(null);
+
+  // Downloader & Backend status
+  const [downloadJobs, setDownloadJobs] = useState<DownloadJob[]>([]);
+  const [backendHealth, setBackendHealth] = useState<BackendHealth>({
+    ok: false,
+    checking: true,
+    capabilities: { ytDlp: false, ffmpeg: false, directAudio: true },
+    ytDlpVersion: null,
+    trackCount: 0,
+  });
+
+  // Mobile PWA install state
+  const deferredInstallPromptRef = useRef<BeforeInstallPromptEvent | null>(null);
+  const [canInstallPwa, setCanInstallPwa] = useState(false);
+  const [isStandalonePwa, setIsStandalonePwa] = useState<boolean>(() => detectStandalonePwa());
+  const [installModalOpen, setInstallModalOpen] = useState(false);
+
+  // Transport & Looping
+  const [isPlaying, setIsPlaying] = useState(false);
+  const [currentTime, setCurrentTime] = useState(0);
+  const [duration, setDuration] = useState(() => {
+    const first = INITIAL_DEMO_TRACKS.find((t) => !dismissedDemoIdsRef.current.has(t.id));
+    return first ? first.duration : 0;
+  });
+  const [volume, setVolumeState] = useState(0.85);
+  const [muted, setMuted] = useState(false);
+  const [shuffle, setShuffle] = useState(false);
+  const [repeatMode, setRepeatMode] = useState<RepeatMode>('all');
+  const [loopA, setLoopAState] = useState<number | null>(null);
+  const [loopB, setLoopBState] = useState<number | null>(null);
+
+  // Visualizers & Stage Mode
+  const [visualizerMode, setVisualizerMode] = useState<VisualizerMode>('vinyl');
+  const [stageModeOpen, setStageModeOpen] = useState(false);
+
+  // Hardware DSP Rack
+  const [dsp, setDsp] = useState<DspSettings>(DSP_PRESETS.Original);
+
+  // Notifications, Settings & Toasts
+  const [notifications, setNotifications] = useState<NotificationItem[]>(INITIAL_NOTIFICATIONS);
+  const [settings, setSettings] = useState<StudioSettings>(() => loadStoredSettings());
+  const [toasts, setToasts] = useState<ToastMessage[]>([]);
+
+  // Refs for clean async callbacks / polling cleanup
+  const pollTimersRef = useRef<Map<string, number>>(new Map());
+  const tracksRef = useRef<StudioTrack[]>(tracks);
+  const currentTrackIdRef = useRef<string | null>(currentTrackId);
+  const repeatModeRef = useRef<RepeatMode>(repeatMode);
+  const shuffleRef = useRef<boolean>(shuffle);
+  const settingsRef = useRef<StudioSettings>(settings);
+  const backendHealthRef = useRef<BackendHealth>(backendHealth);
+
+  tracksRef.current = tracks;
+  currentTrackIdRef.current = currentTrackId;
+  repeatModeRef.current = repeatMode;
+  shuffleRef.current = shuffle;
+  settingsRef.current = settings;
+  backendHealthRef.current = backendHealth;
+
+  const currentTrack = useMemo<StudioTrack | null>(() => {
+    if (tracks.length === 0) return null;
+    if (!currentTrackId) return tracks[0];
+    return tracks.find((t) => t.id === currentTrackId) ?? tracks[0];
+  }, [tracks, currentTrackId]);
+
+  const pushToast = useCallback((text: string, type: ToastMessage['type'] = 'info') => {
+    const id = `toast-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    setToasts((prev) => [...prev.slice(-2), { id, text, type }]);
+    window.setTimeout(() => {
+      setToasts((prev) => prev.filter((t) => t.id !== id));
+    }, 3400);
+  }, []);
+
+  const dismissToast = useCallback((id: string) => {
+    setToasts((prev) => prev.filter((t) => t.id !== id));
+  }, []);
+
+  const addNotification = useCallback(
+    (item: Omit<NotificationItem, 'id' | 'time' | 'unread'>) => {
+      setNotifications((prev) => [
+        {
+          ...item,
+          id: `notif-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+          time: 'Just now',
+          unread: true,
+        },
+        ...prev.slice(0, 14),
+      ]);
+    },
+    [],
+  );
+
+  // PWA beforeinstallprompt & appinstalled listeners
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+
+    const handleBeforeInstall = (e: Event) => {
+      e.preventDefault();
+      deferredInstallPromptRef.current = e as BeforeInstallPromptEvent;
+      setCanInstallPwa(true);
+    };
+
+    const handleInstalled = () => {
+      deferredInstallPromptRef.current = null;
+      setCanInstallPwa(false);
+      setIsStandalonePwa(true);
+      setInstallModalOpen(false);
+      pushToast('STUDIO installed on your device!', 'success');
+    };
+
+    window.addEventListener('beforeinstallprompt', handleBeforeInstall);
+    window.addEventListener('appinstalled', handleInstalled);
+    return () => {
+      window.removeEventListener('beforeinstallprompt', handleBeforeInstall);
+      window.removeEventListener('appinstalled', handleInstalled);
+    };
+  }, [pushToast]);
+
+  const triggerInstallPwa = useCallback(async () => {
+    const promptEvt = deferredInstallPromptRef.current;
+    if (promptEvt) {
+      try {
+        await promptEvt.prompt();
+        const choice = await promptEvt.userChoice;
+        if (choice.outcome === 'accepted') {
+          deferredInstallPromptRef.current = null;
+          setCanInstallPwa(false);
+        } else {
+          setInstallModalOpen(true);
+        }
+        return;
+      } catch {
+        // Fall through to clean mobile install guide modal
+      }
+    }
+    setInstallModalOpen(true);
+  }, []);
+
+  // Hydrate persistent browser IndexedDB vault on mount
+  useEffect(() => {
+    let active = true;
+    void getAllLocalVaultTracks().then((stored) => {
+      if (!active || stored.length === 0) return;
+      const hydrated = stored.map((rec) => {
+        localVaultIdsRef.current.add(rec.id);
+        return hydrateStoredLocalTrack(rec);
+      });
+
+      setTracks((prev) => {
+        const seen = new Set<string>();
+        const merged: StudioTrack[] = [];
+        for (const t of [...hydrated, ...prev]) {
+          if (!seen.has(t.id)) {
+            seen.add(t.id);
+            merged.push(t);
+          }
+        }
+        if (!currentTrackIdRef.current && merged.length > 0) {
+          setCurrentTrackId(merged[0].id);
+          setDuration(merged[0].duration);
+          audioEngine.loadTrack(merged[0], false);
+        }
+        return merged;
+      });
+    });
+
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  // Track right-click / touch context menu controls
+  const openTrackContextMenu = useCallback(
+    (trackId: string, e: TrackContextMenuTrigger) => {
+      e.preventDefault?.();
+      e.stopPropagation?.();
+      setTrackContextMenu({
+        trackId,
+        x: e.clientX,
+        y: e.clientY,
+      });
+    },
+    [],
+  );
+
+  const closeTrackContextMenu = useCallback(() => {
+    setTrackContextMenu(null);
+  }, []);
+
+  // Auto-close context menu on window resize or blur
+  useEffect(() => {
+    if (!trackContextMenu) return;
+    const handleClose = () => setTrackContextMenu(null);
+    window.addEventListener('resize', handleClose);
+    window.addEventListener('blur', handleClose);
+    return () => {
+      window.removeEventListener('resize', handleClose);
+      window.removeEventListener('blur', handleClose);
+    };
+  }, [trackContextMenu]);
+
+  // Load initial track into audioEngine & subscribe to playback state
+  useEffect(() => {
+    const initialTrack = tracksRef.current[0];
+    if (initialTrack) {
+      audioEngine.loadTrack(initialTrack, false);
+    }
+    const unsubState = audioEngine.subscribe((snap) => {
+      setIsPlaying(snap.isPlaying);
+      setCurrentTime(snap.currentTime);
+      setDuration(snap.duration);
+    });
+    return () => {
+      unsubState();
+      audioEngine.stop();
+      pollTimersRef.current.forEach((timerId) => window.clearInterval(timerId));
+      pollTimersRef.current.clear();
+    };
+  }, []);
+
+  // Sync DSP, volume, mute, loop pins to audioEngine
+  useEffect(() => {
+    audioEngine.setDsp(dsp);
+  }, [dsp]);
+
+  useEffect(() => {
+    audioEngine.setVolume(volume);
+  }, [volume]);
+
+  useEffect(() => {
+    audioEngine.setMuted(muted);
+  }, [muted]);
+
+  useEffect(() => {
+    audioEngine.setLoop(loopA, loopB);
+  }, [loopA, loopB]);
+
+  const selectTrack = useCallback((trackId: string, autoPlay = true) => {
+    const found = tracksRef.current.find((t) => t.id === trackId);
+    if (!found) return;
+    setCurrentTrackId(found.id);
+    setLoopAState(null);
+    setLoopBState(null);
+    setCurrentTime(0);
+    setDuration(found.duration);
+    audioEngine.loadTrack(found, autoPlay);
+  }, []);
+
+  const playNext = useCallback(() => {
+    const list = tracksRef.current;
+    if (list.length === 0) return;
+    const idx = list.findIndex((t) => t.id === currentTrackIdRef.current);
+
+    let nextIdx = (idx + 1) % list.length;
+    if (shuffleRef.current && list.length > 1) {
+      do {
+        nextIdx = Math.floor(Math.random() * list.length);
+      } while (nextIdx === idx);
+    }
+    selectTrack(list[nextIdx].id, true);
+  }, [selectTrack]);
+
+  const playPrev = useCallback(() => {
+    if (tracksRef.current.length === 0) return;
+    if (audioEngine.getSnapshot().currentTime > 3.2) {
+      audioEngine.seek(0);
+      return;
+    }
+    const list = tracksRef.current;
+    const idx = list.findIndex((t) => t.id === currentTrackIdRef.current);
+    const safeIdx = idx < 0 ? 0 : idx;
+    const prevIdx = (safeIdx - 1 + list.length) % list.length;
+    selectTrack(list[prevIdx].id, true);
+  }, [selectTrack]);
+
+  // Handle track completion according to repeatMode / shuffle
+  useEffect(() => {
+    const unsubEnded = audioEngine.onEnded(() => {
+      if (tracksRef.current.length === 0) return;
+      const mode = repeatModeRef.current;
+      if (mode === 'one') {
+        audioEngine.seek(0);
+        audioEngine.play();
+        return;
+      }
+      const list = tracksRef.current;
+      const idx = list.findIndex((t) => t.id === currentTrackIdRef.current);
+      if (mode === 'all' || shuffleRef.current || idx < list.length - 1) {
+        playNext();
+      }
+    });
+    return unsubEnded;
+  }, [playNext]);
+
+  // Fetch backend health & persisted MP3 tracks (respects settings.apiBaseUrl)
+  const refreshBackend = useCallback(async (baseOverride?: string): Promise<BackendHealth> => {
+    const apiBase =
+      typeof baseOverride === 'string' ? baseOverride : settingsRef.current.apiBaseUrl;
+
+    try {
+      const [healthRes, tracksRes] = await Promise.all([
+        fetch(resolveApiUrl('/api/health', apiBase), { cache: 'no-store' }),
+        fetch(resolveApiUrl('/api/tracks', apiBase), { cache: 'no-store' }),
+      ]);
+
+      const contentType = healthRes.headers.get('content-type') || '';
+      if (!healthRes.ok || !contentType.includes('application/json')) {
+        throw new Error(`Health ${healthRes.status}`);
+      }
+
+      const healthJson = (await healthRes.json()) as {
+        ok?: boolean;
+        capabilities?: { ytDlp?: boolean; ffmpeg?: boolean; directAudio?: boolean };
+        ytDlpVersion?: string | null;
+        trackCount?: number;
+      };
+
+      const nextHealth: BackendHealth = {
+        ok: Boolean(healthJson.ok),
+        checking: false,
+        capabilities: {
+          ytDlp: Boolean(healthJson.capabilities?.ytDlp),
+          ffmpeg: Boolean(healthJson.capabilities?.ffmpeg),
+          directAudio: healthJson.capabilities?.directAudio ?? true,
+        },
+        ytDlpVersion: healthJson.ytDlpVersion ?? null,
+        trackCount: healthJson.trackCount ?? 0,
+      };
+      setBackendHealth(nextHealth);
+
+      if (tracksRes.ok) {
+        const tracksJson = (await tracksRes.json()) as { tracks?: BackendTrackPayload[] };
+        const persisted = (tracksJson.tracks ?? []).map((item, idx) =>
+          mapBackendTrack(item, apiBase, idx),
+        );
+        setTracks((prev) => {
+          const browserVault = prev.filter(
+            (t) =>
+              localVaultIdsRef.current.has(t.id) ||
+              (t.sourceType === 'upload' && t.audioUrl?.startsWith('blob:')),
+          );
+          const activeDemos = prev.filter(
+            (t) => t.sourceType === 'demo' && !dismissedDemoIdsRef.current.has(t.id),
+          );
+          const seen = new Set<string>();
+          const merged: StudioTrack[] = [];
+          for (const t of [...persisted, ...browserVault, ...activeDemos]) {
+            if (!seen.has(t.id)) {
+              seen.add(t.id);
+              merged.push(t);
+            }
+          }
+          if (!currentTrackIdRef.current && merged.length > 0) {
+            setCurrentTrackId(merged[0].id);
+            setDuration(merged[0].duration);
+            audioEngine.loadTrack(merged[0], false);
+          }
+          return merged;
+        });
+      }
+
+      return nextHealth;
+    } catch {
+      const offlineHealth: BackendHealth = {
+        ok: false,
+        checking: false,
+        capabilities: { ytDlp: false, ffmpeg: false, directAudio: true },
+        ytDlpVersion: null,
+        trackCount: 0,
+      };
+      setBackendHealth(offlineHealth);
+      return offlineHealth;
+    }
+  }, []);
+
+  useEffect(() => {
+    void refreshBackend();
+  }, [refreshBackend]);
+
+  // Start real MP3 download via companion server OR graceful static-host browser mode
+  const startClipboardDownload = useCallback(
+    async (rawUrl: string) => {
+      const cleanUrl = extractHttpUrl(rawUrl);
+      if (!cleanUrl) {
+        pushToast('Paste a valid http(s) link (YouTube, SoundCloud, or .mp3)', 'warning');
+        return;
+      }
+
+      const apiBase = settingsRef.current.apiBaseUrl;
+      const isDirectAudio = DIRECT_AUDIO_URL_RE.test(cleanUrl);
+
+      // Static-host / offline-backend graceful handling (e.g. GitHub Pages PWA)
+      if (!backendHealthRef.current.ok) {
+        if (isDirectAudio) {
+          const id = `direct-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+          const title = titleFromDirectUrl(cleanUrl);
+          const createdAt = new Date().toISOString();
+          const coverUrl = FALLBACK_COVERS[Math.floor(Math.random() * FALLBACK_COVERS.length)];
+          const peaks = generateWaveformPeaks(cleanUrl, 72);
+
+          const storedRecord: StoredLocalTrack = {
+            id,
+            title,
+            artist: 'Direct Audio Stream',
+            genre: 'Direct Audio',
+            bpm: 118,
+            duration: 185,
+            coverUrl,
+            sourceType: 'direct',
+            sourceUrl: cleanUrl,
+            favorite: false,
+            createdAt,
+            peaks,
+          };
+
+          localVaultIdsRef.current.add(id);
+          await putLocalVaultTrack(storedRecord);
+
+          const newTrack = hydrateStoredLocalTrack(storedRecord);
+          setTracks((prev) => [newTrack, ...prev]);
+
+          setDownloadJobs((prev) => [
+            {
+              id: `direct-job-${Date.now()}`,
+              url: cleanUrl,
+              status: 'done',
+              progress: 100,
+              stage: 'Loaded direct audio stream',
+              title: newTrack.title,
+              artist: newTrack.artist,
+              thumbnail: newTrack.coverUrl,
+              track: newTrack,
+              createdAt,
+            },
+            ...prev.slice(0, 11),
+          ]);
+
+          addNotification({
+            title: `Added ${newTrack.title}`,
+            description: 'Direct audio stream saved to your Browser Vault.',
+            type: 'download',
+            trackId: newTrack.id,
+          });
+          pushToast(`Loaded "${newTrack.title}" into Browser Vault`, 'success');
+
+          if (settingsRef.current.autoPlayDownloaded || !currentTrackIdRef.current) {
+            setCurrentTrackId(newTrack.id);
+            setLoopAState(null);
+            setLoopBState(null);
+            setDuration(newTrack.duration);
+            audioEngine.loadTrack(newTrack, settingsRef.current.autoPlayDownloaded);
+          }
+
+          void probeAudioDuration(cleanUrl).then((realDur) => {
+            if (!realDur) return;
+            void updateLocalVaultTrack(id, { duration: realDur });
+            setTracks((prev) =>
+              prev.map((t) => (t.id === id ? { ...t, duration: realDur } : t)),
+            );
+          });
+          return;
+        }
+
+        const companionHint =
+          'YouTube/SoundCloud MP3 extraction needs the companion STUDIO server (run "npm run server" locally or set a Backend URL in Settings). You can also upload local MP3/WAV files or paste direct .mp3 links right now!';
+        setDownloadJobs((prev) => [
+          {
+            id: `hint-job-${Date.now()}`,
+            url: cleanUrl,
+            status: 'error',
+            progress: 0,
+            stage: 'Companion server required',
+            error: companionHint,
+            createdAt: new Date().toISOString(),
+          },
+          ...prev.slice(0, 11),
+        ]);
+        pushToast(
+          'YouTube/SoundCloud needs the companion server — upload MP3/WAV or paste direct .mp3 links!',
+          'warning',
+        );
+        return;
+      }
+
+      const tempId = `local-job-${Date.now()}`;
+      const optimisticJob: DownloadJob = {
+        id: tempId,
+        url: cleanUrl,
+        status: 'queued',
+        progress: 4,
+        stage: 'Connecting to STUDIO downloader...',
+        createdAt: new Date().toISOString(),
+      };
+      setDownloadJobs((prev) => [optimisticJob, ...prev.slice(0, 11)]);
+
+      try {
+        const res = await fetch(resolveApiUrl('/api/download', apiBase), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ url: cleanUrl }),
+        });
+
+        if (!res.ok) {
+          const errPayload = (await res.json().catch(() => ({}))) as { error?: string };
+          throw new Error(errPayload.error || `Server error (${res.status})`);
+        }
+
+        const data = (await res.json()) as { jobId: string; url: string };
+        const jobId = data.jobId;
+
+        setDownloadJobs((prev) =>
+          prev.map((j) =>
+            j.id === tempId
+              ? { ...j, id: jobId, status: 'fetching', progress: 10, stage: 'Resolving media stream...' }
+              : j,
+          ),
+        );
+
+        const pollJob = async () => {
+          try {
+            const jobRes = await fetch(
+              resolveApiUrl(`/api/jobs/${encodeURIComponent(jobId)}`, apiBase),
+              { cache: 'no-store' },
+            );
+            if (!jobRes.ok) return;
+
+            const payload = (await jobRes.json()) as {
+              id: string;
+              url: string;
+              status: DownloadJob['status'];
+              progress?: number;
+              stage?: string;
+              title?: string;
+              artist?: string;
+              thumbnail?: string;
+              track?: BackendTrackPayload;
+              error?: string;
+            };
+
+            const mappedTrack = payload.track ? mapBackendTrack(payload.track, apiBase) : undefined;
+
+            setDownloadJobs((prev) =>
+              prev.map((j) =>
+                j.id === jobId
+                  ? {
+                      ...j,
+                      status: payload.status,
+                      progress: payload.progress ?? j.progress,
+                      stage: payload.stage ?? j.stage,
+                      title: payload.title ?? mappedTrack?.title ?? j.title,
+                      artist: payload.artist ?? mappedTrack?.artist ?? j.artist,
+                      thumbnail: payload.thumbnail ?? mappedTrack?.coverUrl ?? j.thumbnail,
+                      track: mappedTrack ?? j.track,
+                      error: payload.error,
+                    }
+                  : j,
+              ),
+            );
+
+            if (payload.status === 'done' || payload.status === 'error') {
+              const tId = pollTimersRef.current.get(jobId);
+              if (tId !== undefined) {
+                window.clearInterval(tId);
+                pollTimersRef.current.delete(jobId);
+              }
+
+              if (payload.status === 'done' && mappedTrack) {
+                setTracks((prev) => [
+                  mappedTrack,
+                  ...prev.filter((t) => t.id !== mappedTrack.id),
+                ]);
+                setBackendHealth((prev) => ({
+                  ...prev,
+                  ok: true,
+                  trackCount: (prev.trackCount ?? 0) + 1,
+                }));
+                addNotification({
+                  title: `Downloaded ${mappedTrack.title}`,
+                  description: `${mappedTrack.artist} · Ready to spin or export .mp3`,
+                  type: 'download',
+                  trackId: mappedTrack.id,
+                });
+                pushToast(`Ready in Vault: "${mappedTrack.title}"`, 'success');
+                if (settingsRef.current.autoPlayDownloaded || !currentTrackIdRef.current) {
+                  setCurrentTrackId(mappedTrack.id);
+                  setLoopAState(null);
+                  setLoopBState(null);
+                  setDuration(mappedTrack.duration);
+                  audioEngine.loadTrack(mappedTrack, settingsRef.current.autoPlayDownloaded);
+                }
+              } else if (payload.status === 'error') {
+                pushToast(payload.error || 'Download failed — verify link and try again', 'warning');
+              }
+            }
+          } catch {
+            // Keep polling briefly on transient hiccup
+          }
+        };
+
+        const timerId = window.setInterval(() => void pollJob(), 700);
+        pollTimersRef.current.set(jobId, timerId);
+        void pollJob();
+      } catch (err) {
+        const message =
+          err instanceof Error && !err.message.includes('Failed to fetch')
+            ? err.message
+            : 'Companion MP3 server unreachable — check Backend URL in Settings or upload local MP3s.';
+        setDownloadJobs((prev) =>
+          prev.map((j) =>
+            j.id === tempId
+              ? { ...j, status: 'error', progress: 0, stage: 'Server unavailable', error: message }
+              : j,
+          ),
+        );
+        pushToast(message, 'warning');
+      }
+    },
+    [addNotification, pushToast],
+  );
+
+  // 1-click read clipboard & download
+  const pasteFromClipboard = useCallback(async () => {
+    try {
+      if (!navigator.clipboard || !navigator.clipboard.readText) {
+        pushToast('Press Ctrl+V anywhere to paste an audio link', 'info');
+        return;
+      }
+      const clipText = await navigator.clipboard.readText();
+      const url = extractHttpUrl(clipText || '');
+      if (!url) {
+        pushToast('Clipboard does not contain an http(s) audio link', 'warning');
+        return;
+      }
+      pushToast('Clipboard link captured — processing...', 'info');
+      await startClipboardDownload(url);
+    } catch {
+      pushToast('Clipboard permission blocked — press Ctrl+V directly in the studio', 'warning');
+    }
+  }, [pushToast, startClipboardDownload]);
+
+  // Global Ctrl+V / paste shortcut & Space / Escape keyboard shortcuts
+  useEffect(() => {
+    const handleGlobalPaste = (e: ClipboardEvent) => {
+      if (!settingsRef.current.autoPasteClipboard) return;
+      const active = document.activeElement as HTMLElement | null;
+      if (
+        active &&
+        (active.tagName === 'INPUT' ||
+          active.tagName === 'TEXTAREA' ||
+          active.isContentEditable)
+      ) {
+        return;
+      }
+      const text = e.clipboardData?.getData('text') || '';
+      const url = extractHttpUrl(text);
+      if (url) {
+        e.preventDefault();
+        pushToast('Link pasted from clipboard — processing...', 'info');
+        void startClipboardDownload(url);
+      }
+    };
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setTrackContextMenu(null);
+        setStageModeOpen(false);
+        setInstallModalOpen(false);
+        return;
+      }
+      if (e.code === 'Space') {
+        const active = document.activeElement as HTMLElement | null;
+        if (
+          active &&
+          (active.tagName === 'INPUT' ||
+            active.tagName === 'TEXTAREA' ||
+            active.tagName === 'BUTTON' ||
+            active.isContentEditable)
+        ) {
+          return;
+        }
+        if (tracksRef.current.length === 0) return;
+        e.preventDefault();
+        audioEngine.togglePlay();
+      }
+    };
+
+    window.addEventListener('paste', handleGlobalPaste);
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      window.removeEventListener('paste', handleGlobalPaste);
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [pushToast, startClipboardDownload]);
+
+  // Upload local MP3/WAV/M4A files (uses companion server when online, else persists directly to IndexedDB Browser Vault!)
+  const uploadLocalFiles = useCallback(
+    async (fileInput: FileList | File[]) => {
+      const files = Array.from(fileInput).filter(
+        (f) =>
+          f.type.startsWith('audio/') ||
+          /\.(mp3|wav|m4a|ogg|flac|aac|webm)$/i.test(f.name),
+      );
+
+      if (files.length === 0) {
+        pushToast('Please drop or select .mp3, .wav, .m4a, or .flac audio files', 'warning');
+        return;
+      }
+
+      const apiBase = settingsRef.current.apiBaseUrl;
+      let lastCreated: StudioTrack | null = null;
+      let storedInBrowser = false;
+
+      for (const file of files) {
+        if (backendHealthRef.current.ok) {
+          try {
+            const res = await fetch(resolveApiUrl('/api/upload', apiBase), {
+              method: 'POST',
+              headers: {
+                'Content-Type': file.type || 'audio/mpeg',
+                'X-File-Name': encodeURIComponent(file.name),
+              },
+              body: file,
+            });
+
+            if (res.ok) {
+              const payload = (await res.json()) as { track: BackendTrackPayload };
+              const track = mapBackendTrack(payload.track, apiBase);
+              lastCreated = track;
+              setTracks((prev) => [track, ...prev.filter((t) => t.id !== track.id)]);
+              addNotification({
+                title: `Uploaded ${track.title}`,
+                description: `${(file.size / (1024 * 1024)).toFixed(1)} MB · Saved to Companion Vault`,
+                type: 'upload',
+                trackId: track.id,
+              });
+              continue;
+            }
+          } catch {
+            // Fall through seamlessly to IndexedDB Browser Vault
+          }
+        }
+
+        // Persistent IndexedDB Browser Vault storage (survives reloads on mobile & GitHub Pages!)
+        storedInBrowser = true;
+        const id = `local-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+        const baseTitle = file.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').trim();
+        const createdAt = new Date().toISOString();
+        const coverUrl = FALLBACK_COVERS[Math.floor(Math.random() * FALLBACK_COVERS.length)];
+        const peaks = generateWaveformPeaks(file.name, 72);
+
+        const storedRecord: StoredLocalTrack = {
+          id,
+          title: baseTitle || 'Local Audio',
+          artist: 'Browser Vault',
+          genre: 'Local Audio',
+          bpm: 116,
+          duration: 180,
+          coverUrl,
+          sourceType: 'upload',
+          sizeBytes: file.size,
+          favorite: false,
+          createdAt,
+          peaks,
+          fileBlob: file,
+          fileName: file.name,
+        };
+
+        localVaultIdsRef.current.add(id);
+        await putLocalVaultTrack(storedRecord);
+
+        const track = hydrateStoredLocalTrack(storedRecord);
+        lastCreated = track;
+        setTracks((prev) => [track, ...prev]);
+
+        addNotification({
+          title: `Saved ${track.title}`,
+          description: `${(file.size / (1024 * 1024)).toFixed(1)} MB · Stored offline in Browser Vault`,
+          type: 'upload',
+          trackId: track.id,
+        });
+
+        if (track.audioUrl) {
+          void probeAudioDuration(track.audioUrl).then((realDur) => {
+            if (!realDur) return;
+            void updateLocalVaultTrack(id, { duration: realDur });
+            setTracks((prev) =>
+              prev.map((t) => (t.id === id ? { ...t, duration: realDur } : t)),
+            );
+          });
+        }
+      }
+
+      if (lastCreated) {
+        pushToast(
+          files.length === 1
+            ? storedInBrowser
+              ? `Saved "${lastCreated.title}" to offline Browser Vault`
+              : `Loaded "${lastCreated.title}" onto STUDIO Deck`
+            : `Imported ${files.length} audio tracks into Vault`,
+          'success',
+        );
+        setCurrentTrackId(lastCreated.id);
+        setLoopAState(null);
+        setLoopBState(null);
+        audioEngine.loadTrack(lastCreated, true);
+      }
+    },
+    [addNotification, pushToast],
+  );
+
+  // Universal deleteTrack — removes ANY track (backend MP3s, IndexedDB browser uploads, direct links, AND built-in demos!)
+  const deleteTrack = useCallback(
+    async (trackId: string) => {
+      const target = tracksRef.current.find((t) => t.id === trackId);
+      if (!target) return;
+
+      setTrackContextMenu((prev) => (prev?.trackId === trackId ? null : prev));
+
+      if (target.sourceType === 'demo') {
+        dismissedDemoIdsRef.current.add(target.id);
+        saveDismissedDemoIds(dismissedDemoIdsRef.current);
+      } else if (localVaultIdsRef.current.has(target.id) || target.audioUrl?.startsWith('blob:')) {
+        localVaultIdsRef.current.delete(target.id);
+        if (target.audioUrl?.startsWith('blob:')) {
+          URL.revokeObjectURL(target.audioUrl);
+        }
+        await deleteLocalVaultTrack(target.id);
+      } else {
+        try {
+          await fetch(
+            resolveApiUrl(`/api/tracks/${encodeURIComponent(trackId)}`, settingsRef.current.apiBaseUrl),
+            { method: 'DELETE' },
+          );
+          setBackendHealth((prev) => ({
+            ...prev,
+            trackCount: Math.max(0, (prev.trackCount ?? 1) - 1),
+          }));
+        } catch {
+          // Remove from UI state even if offline
+        }
+      }
+
+      const prevIndex = tracksRef.current.findIndex((t) => t.id === trackId);
+      const remaining = tracksRef.current.filter((t) => t.id !== trackId);
+      setTracks(remaining);
+
+      setDownloadJobs((prev) => prev.filter((j) => j.track?.id !== trackId));
+
+      if (currentTrackIdRef.current === trackId) {
+        audioEngine.stop();
+        setLoopAState(null);
+        setLoopBState(null);
+
+        if (remaining.length > 0) {
+          const fallbackIdx = Math.min(Math.max(prevIndex, 0), remaining.length - 1);
+          const next = remaining[fallbackIdx];
+          setCurrentTrackId(next.id);
+          setCurrentTime(0);
+          setDuration(next.duration);
+          audioEngine.loadTrack(next, false);
+        } else {
+          setCurrentTrackId(null);
+          setCurrentTime(0);
+          setDuration(0);
+          setIsPlaying(false);
+        }
+      }
+
+      pushToast(`Removed "${target.title}"`, 'info');
+    },
+    [pushToast],
+  );
+
+  const restoreDemoTracks = useCallback(() => {
+    dismissedDemoIdsRef.current.clear();
+    saveDismissedDemoIds(dismissedDemoIdsRef.current);
+    setTracks((prev) => {
+      const existingIds = new Set(prev.map((t) => t.id));
+      const toRestore = INITIAL_DEMO_TRACKS.filter((t) => !existingIds.has(t.id));
+      const next = [...prev, ...toRestore];
+      if (!currentTrackIdRef.current && next.length > 0) {
+        setCurrentTrackId(next[0].id);
+        setDuration(next[0].duration);
+        audioEngine.loadTrack(next[0], false);
+      }
+      return next;
+    });
+    pushToast('Restored built-in STUDIO demo tracks', 'success');
+  }, [pushToast]);
+
+  const toggleFavorite = useCallback(async (trackId: string) => {
+    const target = tracksRef.current.find((t) => t.id === trackId);
+    if (!target) return;
+    const nextFav = !target.favorite;
+
+    setTracks((prev) =>
+      prev.map((t) => (t.id === trackId ? { ...t, favorite: nextFav } : t)),
+    );
+
+    if (localVaultIdsRef.current.has(trackId)) {
+      await updateLocalVaultTrack(trackId, { favorite: nextFav });
+      return;
+    }
+
+    if (target.sourceType !== 'demo' && !target.audioUrl?.startsWith('blob:')) {
+      try {
+        await fetch(
+          resolveApiUrl(`/api/tracks/${encodeURIComponent(trackId)}`, settingsRef.current.apiBaseUrl),
+          {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ favorite: nextFav }),
+          },
+        );
+      } catch {
+        // Optimistic toggle remains intact
+      }
+    }
+  }, []);
+
+  // Filtered vault tracks
+  const filteredTracks = useMemo(() => {
+    const q = vaultSearch.trim().toLowerCase();
+    return tracks.filter((t) => {
+      if (vaultFilter === 'MP3s' && t.sourceType === 'demo') return false;
+      if (vaultFilter === 'Demos' && t.sourceType !== 'demo') return false;
+      if (vaultFilter === 'Favorites' && !t.favorite) return false;
+      if (!q) return true;
+      return (
+        t.title.toLowerCase().includes(q) ||
+        t.artist.toLowerCase().includes(q) ||
+        t.genre.toLowerCase().includes(q)
+      );
+    });
+  }, [tracks, vaultFilter, vaultSearch]);
+
+  // Transport controls
+  const togglePlay = useCallback(() => {
+    if (!currentTrackIdRef.current || tracksRef.current.length === 0) return;
+    audioEngine.togglePlay();
+  }, []);
+
+  const seekTo = useCallback((seconds: number) => {
+    if (!currentTrackIdRef.current) return;
+    audioEngine.seek(seconds);
+  }, []);
+
+  const nudgeScratch = useCallback((deltaSec: number) => {
+    if (!currentTrackIdRef.current) return;
+    audioEngine.nudgeTime(deltaSec);
+  }, []);
+
+  const setVolume = useCallback((v: number) => {
+    const clamped = Math.max(0, Math.min(1, v));
+    setVolumeState(clamped);
+    if (clamped > 0) setMuted(false);
+  }, []);
+
+  const toggleMute = useCallback(() => {
+    setMuted((prev) => !prev);
+  }, []);
+
+  const toggleShuffle = useCallback(() => {
+    setShuffle((prev) => !prev);
+  }, []);
+
+  const cycleRepeat = useCallback(() => {
+    setRepeatMode((prev) => (prev === 'off' ? 'all' : prev === 'all' ? 'one' : 'off'));
+  }, []);
+
+  const setLoopA = useCallback((sec?: number | null) => {
+    if (sec === null) {
+      setLoopAState(null);
+      return;
+    }
+    const target = typeof sec === 'number' ? sec : audioEngine.getSnapshot().currentTime;
+    setLoopAState(target);
+    setLoopBState((prevB) => (prevB !== null && prevB <= target + 0.25 ? null : prevB));
+  }, []);
+
+  const setLoopB = useCallback((sec?: number | null) => {
+    if (sec === null) {
+      setLoopBState(null);
+      return;
+    }
+    const target = typeof sec === 'number' ? sec : audioEngine.getSnapshot().currentTime;
+    setLoopAState((prevA) => {
+      const safeA = prevA ?? Math.max(0, target - 4);
+      if (target <= safeA + 0.25) {
+        return Math.max(0, target - 2);
+      }
+      return safeA;
+    });
+    setLoopBState(target);
+  }, []);
+
+  const clearLoop = useCallback(() => {
+    setLoopAState(null);
+    setLoopBState(null);
+  }, []);
+
+  // DSP Controls
+  const updateDsp = useCallback((patch: Partial<DspSettings>) => {
+    setDsp((prev) => ({
+      ...prev,
+      ...patch,
+      preset: patch.preset ?? 'Custom',
+    }));
+  }, []);
+
+  const applyDspPreset = useCallback(
+    (presetName: Exclude<DspPresetName, 'Custom'>) => {
+      const next = DSP_PRESETS[presetName];
+      setDsp({ ...next });
+      pushToast(`FX Preset: ${presetName}`, 'info');
+    },
+    [pushToast],
+  );
+
+  // Notifications & Settings
+  const unreadNotificationsCount = useMemo(
+    () => notifications.filter((n) => n.unread).length,
+    [notifications],
+  );
+
+  const markAllNotificationsRead = useCallback(() => {
+    setNotifications((prev) => prev.map((n) => ({ ...n, unread: false })));
+  }, []);
+
+  const markNotificationRead = useCallback((id: string) => {
+    setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, unread: false } : n)));
+  }, []);
+
+  const updateSettings = useCallback((patch: Partial<StudioSettings>) => {
+    setSettings((prev) => {
+      const next = { ...prev, ...patch };
+      saveStoredSettings(next);
+      return next;
+    });
+  }, []);
+
+  const value: StudioContextValue = {
+    activeTab,
+    setActiveTab,
+
+    tracks,
+    filteredTracks,
+    currentTrack,
+    currentTrackId,
+    selectTrack,
+    playNext,
+    playPrev,
+    deleteTrack,
+    restoreDemoTracks,
+    toggleFavorite,
+    uploadLocalFiles,
+
+    trackContextMenu,
+    openTrackContextMenu,
+    closeTrackContextMenu,
+
+    downloadJobs,
+    startClipboardDownload,
+    pasteFromClipboard,
+    backendHealth,
+    refreshBackend,
+
+    canInstallPwa,
+    isStandalonePwa,
+    installModalOpen,
+    setInstallModalOpen,
+    triggerInstallPwa,
+
+    isPlaying,
+    currentTime,
+    duration,
+    volume,
+    setVolume,
+    muted,
+    toggleMute,
+    shuffle,
+    toggleShuffle,
+    repeatMode,
+    cycleRepeat,
+    togglePlay,
+    seekTo,
+    nudgeScratch,
+    loopA,
+    loopB,
+    setLoopA,
+    setLoopB,
+    clearLoop,
+
+    visualizerMode,
+    setVisualizerMode,
+    stageModeOpen,
+    setStageModeOpen,
+
+    dsp,
+    updateDsp,
+    applyDspPreset,
+    audioEngine,
+
+    vaultSearch,
+    setVaultSearch,
+    vaultFilter,
+    setVaultFilter,
+
+    notifications,
+    unreadNotificationsCount,
+    markAllNotificationsRead,
+    markNotificationRead,
+    settings,
+    updateSettings,
+    toasts,
+    pushToast,
+    dismissToast,
+  };
+
+  return <StudioContext.Provider value={value}>{children}</StudioContext.Provider>;
+};
+
+export function useStudio(): StudioContextValue {
+  const ctx = useContext(StudioContext);
+  if (!ctx) {
+    throw new Error('useStudio must be used inside a <StudioProvider>');
+  }
+  return ctx;
+}

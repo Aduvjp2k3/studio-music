@@ -1,0 +1,57 @@
+# STUDIO — Personal Music Studio PWA
+
+An anodized matte-black & Studio Orange personal music console featuring a scratchable 60fps HTML5 Canvas vinyl turntable, 4 real-time audio-reactive visualizers, a 6-knob Web Audio DSP mastering rack, an offline-persistent IndexedDB Browser Vault, and an optional local Node.js MP3 downloader backend (`yt-dlp` + `ffmpeg`).
+
+**Live Mobile & Desktop Web App (GitHub Pages):**
+https://aduvjp2k3.github.io/studio-music/
+
+---
+
+## Install on Your Phone (PWA)
+
+STUDIO is a full Progressive Web App with offline caching, custom home-screen icons, and a persistent browser audio vault:
+
+### iPhone / iPad (Safari)
+1. Open **https://aduvjp2k3.github.io/studio-music/** in **Safari**.
+2. Tap the **Share** button (`↑` inside a square) at the bottom bar.
+3. Scroll down and tap **Add to Home Screen** → **Add**.
+
+### Android (Chrome / Edge)
+1. Open **https://aduvjp2k3.github.io/studio-music/** in **Chrome**.
+2. Tap the **Install App** pill in the STUDIO header (or tap `⋮` → **Add to Home screen** / **Install app**).
+3. Launch **STUDIO** directly from your home screen in fullscreen standalone mode!
+
+---
+
+## Key Features
+
+- **Tactile Hardware Vinyl Turntable & 4 Visualizers (60fps):** `Vinyl Halo` (physics-inertia platter, articulated tonearm, pointer/touch scratching, 72-bar radial FFT), `Oscilloscope` (CRT waveform + Lissajous stereo knot), `3D Spectrum`, and `Orbital Synth` — plus fullscreen **Cinema Stage Mode**.
+- **Real-Time Web Audio DSP Console:** Live 3-band mastering EQ (`LOW`, `MID`, `HIGH`), `REVERB` (stereo studio convolver), `WARMTH` (analog lowpass + soft tape saturation), `SPEED` (`0.55×–1.45×` pitch-synced for authentic *Slowed + Reverb*), `Vinyl Crackle`, and 5 presets (`Original`, `Slowed + Reverb`, `Club Bass`, `Lo-Fi Tape`, `Vocal Air`).
+- **Offline Persistent Browser Vault (IndexedDB):** Drop or pick `.mp3`, `.wav`, `.m4a`, `.ogg`, or `.flac` files straight from your phone or computer — tracks stay saved across reloads and work completely offline on GitHub Pages, plus direct `.mp3` links stream immediately.
+- **Universal Track Removal:** Right-click on desktop (or tap `⋮` / long-press on mobile) on any track to open the STUDIO action menu / mobile bottom sheet and play, favorite, export `.mp3`, or remove any track.
+
+---
+
+## Optional Companion Server (YouTube / SoundCloud → 320kbps MP3)
+
+GitHub Pages hosts the static PWA client. To extract 320kbps MP3s with embedded cover art from YouTube, SoundCloud, Bandcamp, or TikTok links, run the included zero-dependency Node.js companion server locally (requires `yt-dlp` and `ffmpeg` on PATH or in `server/bin/`):
+
+```bash
+# 1. Install frontend dependencies
+npm install
+
+# 2. Start the local MP3 downloader API on http://127.0.0.1:3001
+npm run server
+
+# 3. Start the Vite dev server on http://localhost:5173 (auto-proxies /api -> :3001)
+npm run dev
+```
+
+You can also point the hosted GitHub Pages app at any self-hosted companion server by entering its URL under **Settings → Companion MP3 Backend URL**.
+
+---
+
+## Tech Stack
+
+- **Frontend:** React 19, TypeScript, Vite 6, Tailwind CSS v4, Framer Motion, Lucide Icons, Web Audio API, HTML5 Canvas, IndexedDB, Service Worker PWA
+- **Companion Backend (`server/`):** Pure Node.js ESM (`http`, HTTP `206` Range streaming, CORS, `yt-dlp` + `ffmpeg` extraction)

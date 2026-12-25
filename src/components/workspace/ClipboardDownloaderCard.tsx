@@ -1,0 +1,484 @@
+import React, { useRef, useState } from 'react';
+import { AnimatePresence, motion } from 'framer-motion';
+import {
+  AlertCircle,
+  ArrowDownToLine,
+  CheckCircle2,
+  ClipboardPaste,
+  Download,
+  Link2,
+  Loader2,
+  Play,
+  RefreshCw,
+  RotateCcw,
+  UploadCloud,
+  X,
+} from 'lucide-react';
+import { useStudio } from '../../context/StudioContext';
+import type { DownloadJob } from '../../types/studio';
+
+function formatShortUrl(raw: string): string {
+  try {
+    const parsed = new URL(raw);
+    const host = parsed.hostname.replace(/^www\./, '');
+    const path = parsed.pathname.length > 22 ? `${parsed.pathname.slice(0, 22)}…` : parsed.pathname;
+    return `${host}${path === '/' ? '' : path}`;
+  } catch {
+    return raw.length > 34 ? `${raw.slice(0, 34)}…` : raw;
+  }
+}
+
+function toSafeFilename(title: string): string {
+  const cleaned = title.replace(/[<>:"/\\|?*]+/g, '').trim();
+  return cleaned || 'studio-track';
+}
+
+export const ClipboardDownloaderCard: React.FC = () => {
+  const {
+    tracks,
+    backendHealth,
+    refreshBackend,
+    downloadJobs,
+    startClipboardDownload,
+    pasteFromClipboard,
+    uploadLocalFiles,
+    selectTrack,
+    openTrackContextMenu,
+  } = useStudio();
+
+  const [urlInput, setUrlInput] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const [uploading, setUploading] = useState(false);
+  const [dragActive, setDragActive] = useState(false);
+
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const dragDepthRef = useRef(0);
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = urlInput.trim();
+    if (!trimmed || submitting) return;
+    setSubmitting(true);
+    try {
+      await startClipboardDownload(trimmed);
+      setUrlInput('');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleFilesSelected = async (files: FileList | File[] | null) => {
+    if (!files || files.length === 0) return;
+    setUploading(true);
+    try {
+      await uploadLocalFiles(files);
+    } finally {
+      setUploading(false);
+      if (fileInputRef.current) {
+        fileInputRef.current.value = '';
+      }
+    }
+  };
+
+  const handleDragEnter = (e: React.DragEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    dragDepthRef.current += 1;
+    setDragActive(true);
+  };
+
+  const handleDragOver = (e: React.DragEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+  };
+
+  const handleDragLeave = (e: React.DragEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    dragDepthRef.current = Math.max(0, dragDepthRef.current - 1);
+    if (dragDepthRef.current === 0) {
+      setDragActive(false);
+    }
+  };
+
+  const handleDrop = (e: React.DragEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    dragDepthRef.current = 0;
+    setDragActive(false);
+    void handleFilesSelected(e.dataTransfer.files);
+  };
+
+  const engineStatus = (() => {
+    if (backendHealth.checking) {
+      return {
+        label: 'Checking…',
+        dotClass: 'bg-[#A1A1AA]',
+        pillClass: 'bg-[#F4F4F6] text-[#76767E] border-black/[0.05]',
+        title: 'Checking local MP3 engine on :3001',
+      };
+    }
+    if (backendHealth.ok && backendHealth.capabilities.ytDlp) {
+      return {
+        label: 'yt-dlp Ready',
+        dotClass: 'bg-[#357A19]',
+        pillClass: 'bg-[#E4F8D2] text-[#2F6D15] border-[#357A19]/15',
+        title: `yt-dlp ${backendHealth.ytDlpVersion ?? 'installed'} · ${
+          backendHealth.capabilities.ffmpeg ? '320kbps MP3 via ffmpeg' : 'Audio stream ready'
+        } (click to refresh)`,
+      };
+    }
+    if (backendHealth.ok) {
+      return {
+        label: 'Direct MP3 Ready',
+        dotClass: 'bg-[#FF5D0A]',
+        pillClass: 'bg-[#FFF3EC] text-[#D94A00] border-[#FF5D0A]/20',
+        title: 'Direct .mp3/.wav URL downloads ready (click to refresh)',
+      };
+    }
+    return {
+      label: 'Browser Vault Ready',
+      dotClass: 'bg-[#E8A33A]',
+      pillClass: 'bg-[#FFF6E8] text-[#9A5B0B] border-[#E8A33A]/30',
+      title:
+        'Browser Vault mode: upload MP3/WAV files or paste direct .mp3 links — they are saved on this device. YouTube/SoundCloud need the companion server (npm run server, or set a Backend URL in Settings).',
+    };
+  })();
+
+  const recentJobs: DownloadJob[] = downloadJobs.slice(0, 4);
+  const offlineMode = !backendHealth.checking && !backendHealth.ok;
+
+  return (
+    <section
+      aria-label="Clipboard to MP3 downloader"
+      className="flex shrink-0 flex-col gap-3 rounded-[26px] border border-black/[0.04] bg-white p-3.5 shadow-[0_2px_14px_rgba(17,17,18,0.035)] sm:p-4"
+    >
+      {/* Header Row */}
+      <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5">
+        <div className="flex shrink-0 items-center gap-2">
+          <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-xl bg-[#FFF2EA] text-[#FF5D0A]">
+            <ArrowDownToLine className="h-3.5 w-3.5" strokeWidth={2.2} />
+          </span>
+          <h2 className="whitespace-nowrap font-display text-[17px] font-bold leading-none tracking-[-0.025em] text-[#111112]">
+            Clipboard to MP3
+          </h2>
+        </div>
+
+        <div className="flex shrink-0 items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => void refreshBackend()}
+            title={engineStatus.title}
+            className={`inline-flex cursor-pointer items-center gap-1.5 rounded-full border px-2.5 py-1 text-[10.5px] font-semibold leading-none transition hover:brightness-95 ${engineStatus.pillClass}`}
+          >
+            {backendHealth.checking ? (
+              <RefreshCw className="h-2.5 w-2.5 animate-spin" />
+            ) : (
+              <span
+                className={`h-1.5 w-1.5 rounded-full ${engineStatus.dotClass} ${
+                  backendHealth.ok ? 'animate-pulse' : ''
+                }`}
+              />
+            )}
+            <span>{engineStatus.label}</span>
+          </button>
+
+          <span
+            title="Press Ctrl+V anywhere in STUDIO to auto-download a copied audio link"
+            className="hidden items-center gap-1 rounded-full border border-black/[0.06] bg-[#F7F7F8] px-2 py-1 text-[10px] font-medium leading-none text-[#76767E] xl:inline-flex"
+          >
+            <kbd className="font-sans font-semibold text-[#111112]">Ctrl+V</kbd>
+            <span>anywhere</span>
+          </span>
+        </div>
+      </div>
+
+      {/* Dark-Accented URL Input Bar */}
+      <form
+        onSubmit={(e) => void handleSubmit(e)}
+        className="flex flex-wrap items-center gap-1.5 rounded-[18px] bg-[#101012] p-1.5 pl-3 shadow-[inset_0_1px_0_rgba(255,255,255,0.06),0_8px_20px_rgba(12,12,14,0.12)] ring-1 ring-black/15 transition focus-within:ring-2 focus-within:ring-[#FF5D0A]/80 sm:flex-nowrap"
+      >
+        <div className="flex min-h-[42px] min-w-0 basis-full items-center gap-1.5 sm:min-h-0 sm:flex-1 sm:basis-auto">
+          <Link2 className="h-3.5 w-3.5 shrink-0 text-white/40" strokeWidth={2} />
+          <input
+            type="text"
+            inputMode="url"
+            autoComplete="off"
+            spellCheck={false}
+            value={urlInput}
+            onChange={(e) => setUrlInput(e.target.value)}
+            placeholder="Paste YouTube, SoundCloud, or .mp3 URL..."
+            aria-label="Audio or media URL to download as MP3"
+            className="w-full min-w-0 bg-transparent text-[16px] text-white placeholder-white/40 outline-none sm:text-[12px]"
+          />
+
+          {urlInput.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setUrlInput('')}
+              aria-label="Clear URL input"
+              className="flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-full text-white/45 transition hover:bg-white/10 hover:text-white sm:h-6 sm:w-6"
+            >
+              <X className="h-3 w-3" />
+            </button>
+          )}
+        </div>
+
+        <button
+          type="button"
+          onClick={() => void pasteFromClipboard()}
+          title="Read link from clipboard and start MP3 download"
+          className="flex h-[42px] flex-1 shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-[#FF5D0A] px-3 text-[12px] font-semibold text-white shadow-[0_4px_12px_rgba(255,93,10,0.4)] transition hover:bg-[#FF6C1F] active:scale-[0.98] sm:h-[32px] sm:flex-none sm:px-2.5 sm:text-[11.5px]"
+        >
+          <ClipboardPaste className="h-3.5 w-3.5" strokeWidth={2.1} />
+          <span>Paste</span>
+        </button>
+
+        <button
+          type="submit"
+          disabled={!urlInput.trim() || submitting}
+          className="flex h-[42px] flex-1 shrink-0 cursor-pointer items-center justify-center gap-1 rounded-xl border border-white/12 bg-white/10 px-3 text-[12px] font-semibold text-white transition hover:bg-white/18 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-40 sm:h-[32px] sm:flex-none sm:px-2.5 sm:text-[11.5px]"
+        >
+          {submitting ? (
+            <Loader2 className="h-3.5 w-3.5 animate-spin text-[#FF5D0A]" />
+          ) : (
+            <ArrowDownToLine className="h-3.5 w-3.5" strokeWidth={2} />
+          )}
+          <span>Get MP3</span>
+        </button>
+      </form>
+
+      {/* Compact Local Drag & Drop Strip (prominent browse button in Browser Vault mode) */}
+      <div
+        role="button"
+        tabIndex={0}
+        onClick={() => fileInputRef.current?.click()}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            fileInputRef.current?.click();
+          }
+        }}
+        onDragEnter={handleDragEnter}
+        onDragOver={handleDragOver}
+        onDragLeave={handleDragLeave}
+        onDrop={handleDrop}
+        aria-label="Drop MP3 or WAV audio files here or click to browse"
+        className={`flex min-h-[44px] cursor-pointer items-center justify-between gap-2.5 rounded-[16px] border border-dashed px-3 py-2 transition-all duration-150 ${
+          dragActive
+            ? 'scale-[1.005] border-[#FF5D0A] bg-[#FFF2EA] ring-2 ring-[#FF5D0A]/20'
+            : offlineMode
+              ? 'border-[#FF5D0A]/50 bg-[#FFF6F0] hover:border-[#FF5D0A] hover:bg-[#FFF1E8]'
+              : 'border-black/[0.11] bg-[#F8F8FA] hover:border-[#FF5D0A]/45 hover:bg-[#FFF8F4]'
+        }`}
+      >
+        <input
+          ref={fileInputRef}
+          type="file"
+          multiple
+          accept="audio/*,.mp3,.wav,.m4a,.ogg,.flac,.aac,.webm"
+          onChange={(e) => void handleFilesSelected(e.target.files)}
+          className="hidden"
+        />
+
+        <div className="flex min-w-0 items-center gap-2.5">
+          <span
+            className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full transition ${
+              dragActive
+                ? 'bg-[#FF5D0A] text-white'
+                : 'bg-[#FFF0E6] text-[#FF5D0A]'
+            }`}
+          >
+            {uploading ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <UploadCloud className="h-3.5 w-3.5" strokeWidth={2} />
+            )}
+          </span>
+          <p className="truncate text-[12px] text-[#3F3F46]">
+            {dragActive ? (
+              <span className="font-semibold text-[#FF5D0A]">Release to import into Vault</span>
+            ) : uploading ? (
+              <span className="font-medium text-[#111112]">Uploading local audio…</span>
+            ) : (
+              <>
+                Drop <span className="font-medium text-[#111112]">.mp3 / .wav</span> files here or{' '}
+                <span className="font-semibold text-[#FF5D0A] underline decoration-[#FF5D0A]/40 underline-offset-2">
+                  browse
+                </span>
+              </>
+            )}
+          </p>
+        </div>
+
+        <span
+          className={`shrink-0 rounded-full px-2.5 py-1 text-[10.5px] font-semibold ${
+            offlineMode
+              ? 'bg-[#FF5D0A] text-white shadow-[0_4px_10px_rgba(255,93,10,0.3)]'
+              : 'hidden bg-white text-[#9A9AA0] ring-1 ring-black/[0.05] sm:inline-block'
+          }`}
+        >
+          {offlineMode ? 'Pick files' : 'MP3 · WAV · FLAC'}
+        </span>
+      </div>
+
+      {/* Browser Vault guidance when the companion server isn't connected */}
+      {offlineMode && (
+        <p className="-mt-1 rounded-[14px] bg-[#FFF8EE] px-3 py-2 text-[11px] leading-relaxed text-[#8A5A14]">
+          <span className="font-semibold">Browser Vault mode:</span> upload MP3/WAV files or paste direct{' '}
+          <span className="font-medium">.mp3</span> links — they're saved on this device. YouTube &amp;
+          SoundCloud need the companion server (<code className="font-semibold">npm run server</code> or a
+          Backend URL in Settings).
+        </p>
+      )}
+
+      {/* Live Active Download Queue Strip */}
+      <AnimatePresence initial={false}>
+        {recentJobs.length > 0 && (
+          <motion.div
+            initial={{ opacity: 0, height: 0 }}
+            animate={{ opacity: 1, height: 'auto' }}
+            exit={{ opacity: 0, height: 0 }}
+            className="studio-scroll-light max-h-[132px] space-y-2 overflow-y-auto pr-0.5"
+          >
+            {recentJobs.map((job) => {
+              const isWorking =
+                job.status === 'queued' ||
+                job.status === 'fetching' ||
+                job.status === 'converting';
+              const liveTrack = job.track
+                ? tracks.find((t) => t.id === job.track!.id)
+                : undefined;
+              const isDone = job.status === 'done' && Boolean(liveTrack);
+              const isRemoved = job.status === 'done' && Boolean(job.track) && !liveTrack;
+              const isError = job.status === 'error';
+              const coverThumb = liveTrack?.coverUrl || job.track?.coverUrl || job.thumbnail;
+              const pct = Math.max(4, Math.min(100, Math.round(job.progress)));
+
+              return (
+                <div
+                  key={job.id}
+                  onContextMenu={
+                    liveTrack ? (e) => openTrackContextMenu(liveTrack.id, e) : undefined
+                  }
+                  className={`rounded-[15px] border p-2.5 transition ${
+                    isError
+                      ? 'border-[#C44536]/20 bg-[#FFF7F6]'
+                      : isDone
+                        ? 'border-[#357A19]/15 bg-[#F8FBF6]'
+                        : 'border-black/[0.05] bg-[#F8F8FA]'
+                  }`}
+                >
+                  <div className="flex items-center gap-2.5">
+                    {/* Thumbnail or Status Icon */}
+                    {coverThumb ? (
+                      <img
+                        src={coverThumb}
+                        alt={job.title || 'Track artwork'}
+                        onError={(e) => {
+                          e.currentTarget.src = './assets/artwork-cover.png';
+                        }}
+                        className="h-8 w-8 shrink-0 rounded-lg object-cover ring-1 ring-black/[0.08]"
+                      />
+                    ) : (
+                      <span
+                        className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${
+                          isError
+                            ? 'bg-[#FDE2DD] text-[#C44536]'
+                            : isDone
+                              ? 'bg-[#DDF7C8] text-[#357A19]'
+                              : 'bg-[#FFF1E8] text-[#FF5D0A]'
+                        }`}
+                      >
+                        {isWorking ? (
+                          <Loader2 className="h-4 w-4 animate-spin" />
+                        ) : isDone ? (
+                          <CheckCircle2 className="h-4 w-4" />
+                        ) : (
+                          <AlertCircle className="h-4 w-4" />
+                        )}
+                      </span>
+                    )}
+
+                    {/* Title & Stage */}
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate font-display text-[12px] font-semibold leading-tight text-[#111112]">
+                        {job.track?.title || job.title || formatShortUrl(job.url)}
+                      </p>
+                      <p
+                        className={`mt-0.5 truncate text-[10.5px] leading-tight ${
+                          isError ? 'text-[#C44536]' : 'text-[#76767E]'
+                        }`}
+                      >
+                        {isError
+                          ? job.error || job.stage
+                          : isRemoved
+                            ? 'Removed from Vault'
+                            : isDone
+                              ? `${liveTrack?.artist || 'Imported'} · Ready`
+                              : job.stage}
+                      </p>
+                    </div>
+
+                    {/* Right Actions */}
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      {isWorking && (
+                        <span className="rounded-full bg-[#FFF1E8] px-2 py-0.5 text-[10.5px] font-bold tabular-nums text-[#FF5D0A]">
+                          {pct}%
+                        </span>
+                      )}
+
+                      {isDone && liveTrack && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => selectTrack(liveTrack.id, true)}
+                            className="inline-flex cursor-pointer items-center gap-1 rounded-full bg-[#FF5D0A] px-2.5 py-1 text-[10.5px] font-semibold text-white shadow-[0_4px_10px_rgba(255,93,10,0.28)] transition hover:bg-[#E84900]"
+                          >
+                            <Play className="h-2.5 w-2.5 fill-current" />
+                            <span>Spin</span>
+                          </button>
+                          {liveTrack.downloadUrl && (
+                            <a
+                              href={liveTrack.downloadUrl}
+                              download={`${toSafeFilename(liveTrack.title)}.mp3`}
+                              className="inline-flex items-center gap-1 rounded-full bg-[#111112] px-2.5 py-1 text-[10.5px] font-semibold text-white transition hover:bg-[#27272A]"
+                            >
+                              <Download className="h-2.5 w-2.5" />
+                              <span>Save .mp3</span>
+                            </a>
+                          )}
+                        </>
+                      )}
+
+                      {(isError || isRemoved) && (
+                        <button
+                          type="button"
+                          onClick={() => void startClipboardDownload(job.url)}
+                          className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-black/10 bg-white px-2.5 py-1 text-[10.5px] font-semibold text-[#111112] transition hover:bg-[#111112] hover:text-white"
+                        >
+                          <RotateCcw className="h-2.5 w-2.5" />
+                          <span>{isRemoved ? 'Re-get' : 'Retry'}</span>
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Real-time Progress Bar */}
+                  {isWorking && (
+                    <div className="mt-2 h-[4px] w-full overflow-hidden rounded-full bg-black/[0.07]">
+                      <div
+                        className="h-full rounded-full bg-gradient-to-r from-[#FF5D0A] to-[#FF8A3D] transition-all duration-300"
+                        style={{ width: `${pct}%` }}
+                      />
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </section>
+  );
+};
