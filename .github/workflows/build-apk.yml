@@ -34,9 +34,9 @@ jobs:
         run: npm run build
 
       - name: Generate & prepare Android Capacitor project
-        env:
-          ANDROID_VERSION_CODE: ${{ 100 + github.run_number }}
         run: |
+          export ANDROID_VERSION_CODE=$((100 + GITHUB_RUN_NUMBER))
+          echo "ANDROID_VERSION_CODE=$ANDROID_VERSION_CODE"
           npx cap add android
           node scripts/prepare-android.mjs
           npx cap sync android
@@ -103,7 +103,7 @@ jobs:
             YOUR-MUSIC-Android.apk
           if-no-files-found: error
 
-      - name: Publish signed APKs to GitHub Release v${{ env.VERSION }}
+      - name: Publish signed APKs to GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
