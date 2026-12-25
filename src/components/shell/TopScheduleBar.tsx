@@ -120,8 +120,8 @@ export const TopScheduleBar: React.FC = () => {
         <button
           type="button"
           onClick={() => setActiveTab('deck')}
-          title="STUDIO — Personal Music Deck"
-          aria-label="STUDIO Deck Home"
+          title="YOUR MUSIC — Personal Music Deck"
+          aria-label="YOUR MUSIC Deck Home"
           className="group flex h-9 w-9 cursor-pointer items-center justify-center rounded-full bg-white text-[#111112] shadow-[0_2px_10px_rgba(0,0,0,0.06)] ring-1 ring-black/[0.06] transition duration-200 hover:scale-105 hover:ring-[#FF5D0A]/45"
         >
           <svg
@@ -304,7 +304,7 @@ export const TopScheduleBar: React.FC = () => {
           <button
             type="button"
             onClick={() => setNotifOpen((o) => !o)}
-            aria-label="Studio notifications and downloads"
+            aria-label="YOUR MUSIC notifications and downloads"
             aria-expanded={notifOpen}
             className="relative flex h-[42px] w-[42px] cursor-pointer items-center justify-center rounded-full border border-black/[0.03] bg-white text-[#18181B] shadow-[0_2px_12px_rgba(0,0,0,0.05)] transition hover:bg-neutral-50 hover:shadow-[0_6px_18px_rgba(0,0,0,0.08)] sm:h-[46px] sm:w-[46px]"
           >
@@ -331,7 +331,7 @@ export const TopScheduleBar: React.FC = () => {
                 <div className="mb-2.5 flex items-center justify-between px-1">
                   <div className="flex items-center gap-2">
                     <span className="font-display text-sm font-semibold text-[#111112]">
-                      Studio Activity
+                      Your Music Activity
                     </span>
                     {unreadNotificationsCount > 0 && (
                       <span className="rounded-full bg-[#FFF0E8] px-2 py-0.5 text-[10.5px] font-semibold text-[#FF5D0A]">

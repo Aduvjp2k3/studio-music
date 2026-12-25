@@ -466,7 +466,7 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       setCanInstallPwa(false);
       setIsStandalonePwa(true);
       setInstallModalOpen(false);
-      pushToast('STUDIO installed on your device!', 'success');
+      pushToast('YOUR MUSIC installed on your device!', 'success');
     };
 
     window.addEventListener('beforeinstallprompt', handleBeforeInstall);
@@ -823,7 +823,7 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         }
 
         const companionHint =
-          'YouTube/SoundCloud MP3 extraction needs the companion STUDIO server (run "npm run server" locally or set a Backend URL in Settings). You can also upload local MP3/WAV files or paste direct .mp3 links right now!';
+          'YouTube/SoundCloud MP3 extraction needs the companion YOUR MUSIC server (run "npm run server" locally or set a Backend URL in Settings). You can also upload local MP3/WAV files or paste direct .mp3 links right now!';
         setDownloadJobs((prev) => [
           {
             id: `hint-job-${Date.now()}`,
@@ -849,7 +849,7 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         url: cleanUrl,
         status: 'queued',
         progress: 4,
-        stage: 'Connecting to STUDIO downloader...',
+        stage: 'Connecting to YOUR MUSIC downloader...',
         createdAt: new Date().toISOString(),
       };
       setDownloadJobs((prev) => [optimisticJob, ...prev.slice(0, 11)]);
@@ -1156,7 +1156,7 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           files.length === 1
             ? storedInBrowser
               ? `Saved "${lastCreated.title}" to offline Browser Vault`
-              : `Loaded "${lastCreated.title}" onto STUDIO Deck`
+              : `Loaded "${lastCreated.title}" onto YOUR MUSIC Deck`
             : `Imported ${files.length} audio tracks into Vault`,
           'success',
         );
@@ -1246,7 +1246,7 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       }
       return next;
     });
-    pushToast('Restored built-in STUDIO demo tracks', 'success');
+    pushToast('Restored built-in demo tracks', 'success');
   }, [pushToast]);
 
   const toggleFavorite = useCallback(async (trackId: string) => {

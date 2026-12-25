@@ -25,7 +25,7 @@ import { WaveformScrubber } from './WaveformScrubber';
 import { HardwareFxRack } from './HardwareFxRack';
 
 const SOURCE_BADGE: Record<TrackSourceType, { label: string; accent: string }> = {
-  demo: { label: 'STUDIO MASTER', accent: 'border-[#FF5D0A]/35 bg-[#FF5D0A]/14 text-[#FF8C42]' },
+  demo: { label: 'YOUR MUSIC', accent: 'border-[#FF5D0A]/35 bg-[#FF5D0A]/14 text-[#FF8C42]' },
   youtube: { label: 'YT MP3', accent: 'border-red-500/35 bg-red-500/15 text-red-300' },
   soundcloud: { label: 'SC MP3', accent: 'border-orange-400/40 bg-orange-500/15 text-orange-300' },
   direct: { label: 'DIRECT MP3', accent: 'border-emerald-400/35 bg-emerald-500/15 text-emerald-300' },
@@ -168,7 +168,7 @@ export const StudioPlayerDeck: React.FC = () => {
       pushToast(`Saving "${currentTrack.title}.mp3"`, 'success');
     } else {
       pushToast(
-        'Built-in procedural studio master — paste any YouTube/SoundCloud/MP3 link to export .mp3!',
+        'Built-in demo track — paste any YouTube/SoundCloud/MP3 link or drop an MP3 to export .mp3!',
         'info',
       );
     }
@@ -176,7 +176,7 @@ export const StudioPlayerDeck: React.FC = () => {
 
   return (
     <section
-      aria-label="STUDIO Hardware Turntable & Spatial Sound Console"
+      aria-label="YOUR MUSIC Hardware Turntable & Spatial Sound Console"
       className="studio-hardware-chassis relative flex min-h-0 flex-1 flex-col overflow-hidden rounded-[26px] p-3 text-white sm:rounded-[28px] sm:p-4"
     >
       {/* Row 1: Hardware Top Console Strip (Mode Switcher + Export + Stage Mode) */}
@@ -286,7 +286,7 @@ export const StudioPlayerDeck: React.FC = () => {
             title={
               currentTrack?.downloadUrl
                 ? `Save ${currentTrack.title} as .mp3`
-                : 'Built-in studio master (paste a link to export .mp3)'
+                : 'Built-in demo track (paste a link to export .mp3)'
             }
             className={`inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-full border px-3 text-[11px] font-semibold transition active:scale-95 disabled:cursor-not-allowed disabled:opacity-45 ${
               currentTrack?.downloadUrl
@@ -407,7 +407,7 @@ export const StudioPlayerDeck: React.FC = () => {
                 className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-white/15 bg-white/[0.08] px-3.5 py-1.5 text-[11.5px] font-semibold text-white/90 transition hover:bg-white/15 active:scale-95"
               >
                 <RotateCcw className="h-3.5 w-3.5" />
-                <span>Restore Studio Demos</span>
+                <span>Restore Demos</span>
               </button>
             </div>
           </div>

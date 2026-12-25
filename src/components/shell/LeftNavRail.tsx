@@ -14,7 +14,7 @@ interface NavItemConfig {
 const NAV_ITEMS: NavItemConfig[] = [
   {
     id: 'deck',
-    label: 'Studio Deck',
+    label: 'Your Music Deck',
     shortLabel: 'Deck',
     renderIcon: () => <Disc3 className="h-[19px] w-[19px] stroke-[1.85]" />,
   },
@@ -81,12 +81,12 @@ export const LeftNavRail: React.FC = () => {
             onClick={handleBackOrToggle}
             title={
               activeTab !== 'deck'
-                ? 'Back to Studio Deck'
+                ? 'Back to Your Music Deck'
                 : isExpanded
                   ? 'Collapse navigation'
                   : 'Expand navigation labels'
             }
-            aria-label={activeTab !== 'deck' ? 'Back to Studio Deck' : 'Toggle navigation rail'}
+            aria-label={activeTab !== 'deck' ? 'Back to Your Music Deck' : 'Toggle navigation rail'}
             className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-full text-[#222225] transition hover:bg-white hover:shadow-[0_2px_10px_rgba(0,0,0,0.05)]"
           >
             <ArrowLeft

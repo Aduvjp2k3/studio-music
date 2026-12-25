@@ -44,7 +44,7 @@ const SOURCE_BADGE: Record<StudioTrack['sourceType'], { label: string; style: st
   soundcloud: { label: 'SC MP3', style: 'bg-[#FFF0E8] text-[#E84900]' },
   direct: { label: 'DIRECT', style: 'bg-[#EEF2FF] text-[#3B5BDB]' },
   upload: { label: 'LOCAL', style: 'bg-[#DDF7C8] text-[#357A19]' },
-  demo: { label: 'STUDIO', style: 'bg-[#F4F4F5] text-[#52525B]' },
+  demo: { label: 'DEMO', style: 'bg-[#F4F4F5] text-[#52525B]' },
 };
 
 const BackToDeckButton: React.FC<{ onClick: () => void }> = ({ onClick }) => (
@@ -54,7 +54,7 @@ const BackToDeckButton: React.FC<{ onClick: () => void }> = ({ onClick }) => (
     className="inline-flex h-10 cursor-pointer items-center gap-1.5 rounded-full border border-black/[0.06] bg-white px-3.5 text-xs font-semibold text-[#111112] shadow-xs transition hover:bg-[#0E0E0F] hover:text-white sm:h-9"
   >
     <ArrowLeft className="h-3.5 w-3.5" />
-    <span>Studio Deck</span>
+    <span>Your Music Deck</span>
   </button>
 );
 
@@ -212,7 +212,7 @@ const VaultView: React.FC = () => {
                 className="mt-3.5 inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-full bg-[#0E0E0F] px-4 text-xs font-semibold text-white transition hover:bg-[#FF5D0A]"
               >
                 <RotateCcw className="h-3.5 w-3.5" />
-                <span>Restore Studio Demos</span>
+                <span>Restore Demos</span>
               </button>
             )}
           </div>
@@ -477,7 +477,7 @@ const DownloaderView: React.FC = () => {
                   Batch Clipboard Link Queue
                 </h3>
                 <p className="text-xs text-[#76767E]">
-                  Paste one or multiple URLs below (or hit Ctrl+V anywhere in STUDIO)
+                  Paste one or multiple URLs below (or hit Ctrl+V anywhere in YOUR MUSIC)
                 </p>
               </div>
               <button
@@ -849,7 +849,7 @@ const FxMasteringView: React.FC = () => {
     },
     {
       key: 'reverb',
-      label: 'STUDIO REVERB',
+      label: 'HALL REVERB',
       sublabel: 'Convolver Hall',
       min: 0,
       max: 1,
@@ -1161,8 +1161,8 @@ const SettingsView: React.FC = () => {
     if (health.ok) {
       pushToast(
         health.capabilities.ytDlp
-          ? `Connected to STUDIO MP3 backend (yt-dlp ${health.ytDlpVersion ?? 'ready'})`
-          : 'Connected to STUDIO companion backend',
+          ? `Connected to YOUR MUSIC MP3 backend (yt-dlp ${health.ytDlpVersion ?? 'ready'})`
+          : 'Connected to YOUR MUSIC companion backend',
         'success',
       );
     } else {
@@ -1189,7 +1189,7 @@ const SettingsView: React.FC = () => {
   }[] = [
     {
       label: 'Warm ambient canvas glow',
-      description: 'Subtle Studio Orange edge atmosphere around the workspace',
+      description: 'Subtle warm orange edge atmosphere around the workspace',
       checked: settings.ambientGlow,
       onChange: () => updateSettings({ ambientGlow: !settings.ambientGlow }),
     },
@@ -1225,7 +1225,7 @@ const SettingsView: React.FC = () => {
           <BackToDeckButton onClick={() => setActiveTab('deck')} />
           <div>
             <h2 className="font-display text-[22px] font-bold tracking-[-0.02em] text-[#111112]">
-              Studio Preferences
+              Your Music Preferences
             </h2>
             <p className="text-xs text-[#76767E]">
               Configure MP3 extraction defaults, playback visuals, and clipboard behavior

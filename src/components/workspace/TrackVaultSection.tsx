@@ -36,7 +36,7 @@ const SOURCE_BADGE: Record<TrackSourceType, { label: string; className: string }
     className: 'bg-[#EEF2FF] text-[#4338CA]',
   },
   demo: {
-    label: 'STUDIO',
+    label: 'DEMO',
     className: 'bg-[#F2F2F5] text-[#52525B]',
   },
 };
@@ -50,7 +50,7 @@ function formatDuration(seconds: number): string {
 
 function toSafeFilename(title: string): string {
   const cleaned = title.replace(/[<>:"/\\|?*]+/g, '').trim();
-  return cleaned || 'studio-track';
+  return cleaned || 'your-music-track';
 }
 
 export const TrackVaultSection: React.FC = () => {
@@ -287,19 +287,19 @@ export const TrackVaultSection: React.FC = () => {
                 : vaultFilter === 'MP3s'
                   ? 'No downloaded MP3s yet'
                   : vaultFilter === 'Demos'
-                    ? 'No studio demos in Vault'
+                    ? 'No demo tracks in Vault'
                     : vaultFilter === 'Favorites'
                       ? 'No favorite tracks yet'
                       : 'No tracks match your filter'}
             </p>
             <p className="mt-1 max-w-[250px] text-[11.5px] leading-relaxed text-[#76767E]">
               {tracks.length === 0
-                ? 'Paste an audio link above, drop local MP3s, or restore the built-in studio masters.'
+                ? 'Paste an audio link above, drop local MP3s, or restore the built-in demo tracks.'
                 : vaultFilter === 'MP3s'
                   ? 'Paste a YouTube, SoundCloud, or .mp3 link above—or drop audio files right in.'
                   : vaultFilter === 'Demos'
-                    ? 'Restore the 4 built-in studio masters anytime.'
-                    : 'Clear your filter or spin a studio master to build your crate.'}
+                    ? 'Restore the 4 built-in demo tracks anytime.'
+                    : 'Clear your filter or play a demo track to build your crate.'}
             </p>
             <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
               {(tracks.length === 0 || vaultFilter === 'MP3s') && (

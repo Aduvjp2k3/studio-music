@@ -1,6 +1,6 @@
 {
-  "name": "STUDIO — Personal Music Studio",
-  "short_name": "STUDIO",
+  "name": "YOUR MUSIC — Personal Music Player",
+  "short_name": "YOUR MUSIC",
   "description": "Anodized hardware vinyl turntable, real-time Web Audio DSP console, and persistent personal MP3 vault.",
   "start_url": "./",
   "scope": "./",

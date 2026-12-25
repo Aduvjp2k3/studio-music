@@ -1,6 +1,6 @@
-# STUDIO — Personal Music Studio PWA
+# YOUR MUSIC — Personal Music Player PWA
 
-An anodized matte-black & Studio Orange personal music console featuring a scratchable 60fps HTML5 Canvas vinyl turntable, 4 real-time audio-reactive visualizers, a 6-knob Web Audio DSP mastering rack, an offline-persistent IndexedDB Browser Vault, and an optional local Node.js MP3 downloader backend (`yt-dlp` + `ffmpeg`).
+An anodized matte-black & solar-orange personal music console featuring a scratchable 60fps HTML5 Canvas vinyl turntable, 4 real-time audio-reactive visualizers, a 6-knob Web Audio DSP mastering rack, an offline-persistent IndexedDB Browser Vault, and an optional local Node.js MP3 downloader backend (`yt-dlp` + `ffmpeg`).
 
 **Live Mobile & Desktop Web App (GitHub Pages):**
 https://aduvjp2k3.github.io/studio-music/
@@ -9,7 +9,7 @@ https://aduvjp2k3.github.io/studio-music/
 
 ## Install on Your Phone (PWA)
 
-STUDIO is a full Progressive Web App with offline caching, custom home-screen icons, and a persistent browser audio vault:
+YOUR MUSIC is a full Progressive Web App with offline caching, custom home-screen icons, and a persistent browser audio vault:
 
 ### iPhone / iPad (Safari)
 1. Open **https://aduvjp2k3.github.io/studio-music/** in **Safari**.
@@ -18,17 +18,17 @@ STUDIO is a full Progressive Web App with offline caching, custom home-screen ic
 
 ### Android (Chrome / Edge)
 1. Open **https://aduvjp2k3.github.io/studio-music/** in **Chrome**.
-2. Tap the **Install App** pill in the STUDIO header (or tap `⋮` → **Add to Home screen** / **Install app**).
-3. Launch **STUDIO** directly from your home screen in fullscreen standalone mode!
+2. Tap the **Install App** pill in the YOUR MUSIC header (or tap `⋮` → **Add to Home screen** / **Install app**).
+3. Launch **YOUR MUSIC** directly from your home screen in fullscreen standalone mode!
 
 ---
 
 ## Key Features
 
 - **Tactile Hardware Vinyl Turntable & 4 Visualizers (60fps):** `Vinyl Halo` (physics-inertia platter, articulated tonearm, pointer/touch scratching, 72-bar radial FFT), `Oscilloscope` (CRT waveform + Lissajous stereo knot), `3D Spectrum`, and `Orbital Synth` — plus fullscreen **Cinema Stage Mode**.
-- **Real-Time Web Audio DSP Console:** Live 3-band mastering EQ (`LOW`, `MID`, `HIGH`), `REVERB` (stereo studio convolver), `WARMTH` (analog lowpass + soft tape saturation), `SPEED` (`0.55×–1.45×` pitch-synced for authentic *Slowed + Reverb*), `Vinyl Crackle`, and 5 presets (`Original`, `Slowed + Reverb`, `Club Bass`, `Lo-Fi Tape`, `Vocal Air`).
+- **Real-Time Web Audio DSP Console:** Live 3-band mastering EQ (`LOW`, `MID`, `HIGH`), `REVERB` (stereo hall convolver), `WARMTH` (analog lowpass + soft tape saturation), `SPEED` (`0.55×–1.45×` pitch-synced for authentic *Slowed + Reverb*), `Vinyl Crackle`, and 5 presets (`Original`, `Slowed + Reverb`, `Club Bass`, `Lo-Fi Tape`, `Vocal Air`).
 - **Offline Persistent Browser Vault (IndexedDB):** Drop or pick `.mp3`, `.wav`, `.m4a`, `.ogg`, or `.flac` files straight from your phone or computer — tracks stay saved across reloads and work completely offline on GitHub Pages, plus direct `.mp3` links stream immediately.
-- **Universal Track Removal:** Right-click on desktop (or tap `⋮` / long-press on mobile) on any track to open the STUDIO action menu / mobile bottom sheet and play, favorite, export `.mp3`, or remove any track.
+- **Universal Track Removal:** Right-click on desktop (or tap `⋮` / long-press on mobile) on any track to open the YOUR MUSIC action menu / mobile bottom sheet and play, favorite, export `.mp3`, or remove any track.
 
 ---
 

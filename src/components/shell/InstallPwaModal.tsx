@@ -45,7 +45,7 @@ export const InstallPwaModal: React.FC = () => {
         document.body.removeChild(input);
       }
       setCopied(true);
-      pushToast('Copied live STUDIO link — ready to send to your friend!', 'success');
+      pushToast('Copied live YOUR MUSIC link — ready to send to your friend!', 'success');
       window.setTimeout(() => setCopied(false), 2200);
     } catch {
       pushToast(shareUrl, 'info');
@@ -58,7 +58,7 @@ export const InstallPwaModal: React.FC = () => {
         <div
           role="dialog"
           aria-modal="true"
-          aria-label="Install STUDIO on Mobile"
+          aria-label="Install YOUR MUSIC on Mobile"
           className="fixed inset-0 z-[75] flex items-center justify-center p-4"
         >
           {/* Dim blurred backdrop */}
@@ -83,12 +83,12 @@ export const InstallPwaModal: React.FC = () => {
               <div className="flex items-center gap-3.5">
                 <img
                   src="./icons/icon-192.png"
-                  alt="STUDIO App Icon"
+                  alt="YOUR MUSIC App Icon"
                   className="h-12 w-12 shrink-0 rounded-[14px] object-cover ring-1 ring-white/15 shadow-[0_8px_20px_rgba(255,93,10,0.28)]"
                 />
                 <div>
                   <h2 className="font-display text-lg font-bold tracking-[-0.02em] text-white">
-                    Install STUDIO on Mobile
+                    Install YOUR MUSIC on Mobile
                   </h2>
                   <p className="mt-0.5 text-xs text-white/55">
                     Add to Home Screen for full-screen turntable &amp; offline MP3 vault
@@ -113,7 +113,7 @@ export const InstallPwaModal: React.FC = () => {
                 className="mt-4 flex h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-full bg-[#FF5D0A] text-xs font-bold text-white shadow-[0_10px_24px_rgba(255,93,10,0.38)] transition hover:bg-[#FF6A1A]"
               >
                 <Download className="h-4 w-4" />
-                <span>Install STUDIO App Now</span>
+                <span>Install YOUR MUSIC App Now</span>
               </button>
             )}
 

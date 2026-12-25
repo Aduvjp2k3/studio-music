@@ -102,7 +102,7 @@ export default function App() {
             <div className="mt-3.5 flex min-h-0 flex-1 flex-col">
               {isDeck ? (
                 <section
-                  aria-label="STUDIO Personal Music Deck"
+                  aria-label="YOUR MUSIC Personal Deck"
                   className="grid min-h-0 flex-1 grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1.58fr)_minmax(360px,1fr)]"
                 >
                   {/* Left Hero (~61.5% on lg+): Hardware Turntable & Spatial Sound Console */}

@@ -81,7 +81,7 @@ export const CinemaStageModal: React.FC = () => {
         <motion.div
           role="dialog"
           aria-modal="true"
-          aria-label="STUDIO Cinema Stage Visualizer"
+          aria-label="YOUR MUSIC Cinema Stage Visualizer"
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}

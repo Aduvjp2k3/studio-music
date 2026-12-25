@@ -183,8 +183,8 @@ export const INITIAL_DEMO_TRACKS: StudioTrack[] = [
 export const INITIAL_NOTIFICATIONS: NotificationItem[] = [
   {
     id: 'notif-studio-ready',
-    title: 'STUDIO DSP Console Ready',
-    description: '4 built-in studio masters loaded. Paste any audio or YouTube link via Ctrl+V.',
+    title: 'YOUR MUSIC DSP Console Ready',
+    description: '4 built-in demo masters loaded. Paste any audio or YouTube link via Ctrl+V.',
     time: 'Just now',
     unread: true,
     type: 'system',
@@ -201,9 +201,9 @@ export const INITIAL_NOTIFICATIONS: NotificationItem[] = [
 ];
 
 export const DEFAULT_SETTINGS: StudioSettings = {
-  studioName: 'STUDIO Deck',
+  studioName: 'YOUR MUSIC',
   userName: 'Elena Brooks',
-  userRole: 'Personal Music Studio',
+  userRole: 'Personal Music Player',
   userAvatar: './assets/manager-avatar.png',
   ambientGlow: true,
   autoPasteClipboard: true,

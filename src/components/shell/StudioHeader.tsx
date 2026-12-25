@@ -91,24 +91,24 @@ export const StudioHeader: React.FC = () => {
         aria-hidden="true"
       />
 
-      {/* Left Cluster: STUDIO Wordmark with Real-Time Spinning Vinyl O + Black Paste MP3 Capsule */}
-      <div className="flex w-full items-center justify-between gap-3 sm:w-auto sm:justify-start sm:gap-6 lg:gap-7">
+      {/* Left Cluster: YOUR MUSIC Wordmark with Real-Time Spinning Vinyl O + Black Paste MP3 Capsule */}
+      <div className="flex w-full items-center justify-between gap-2.5 sm:w-auto sm:justify-start sm:gap-5 lg:gap-6">
         <button
           type="button"
           onClick={() => setActiveTab('deck')}
           onMouseEnter={() => setVinylHovered(true)}
           onMouseLeave={() => setVinylHovered(false)}
-          aria-label="STUDIO Personal Music Deck"
-          className="group flex cursor-pointer items-center select-none"
+          aria-label="YOUR MUSIC Personal Music Deck"
+          className="group flex shrink-0 cursor-pointer items-center whitespace-nowrap select-none"
         >
-          <span className="font-display text-[30px] leading-none font-extrabold tracking-[-0.04em] text-[#111112] sm:text-[38px] lg:text-[44px]">
-            STUDI
+          <span className="font-display text-[23px] leading-none font-extrabold tracking-[-0.04em] text-[#111112] sm:text-[34px] lg:text-[42px]">
+            Y
           </span>
-          {/* Custom SVG Studio Orange Vinyl Record "O" — syncs speed to live playback & DSP speed */}
+          {/* Custom SVG Orange Vinyl Record "O" — syncs speed to live playback & DSP speed */}
           <svg
             viewBox="0 0 44 44"
             style={shouldSpin ? { animationDuration: `${spinDurationSec}s` } : undefined}
-            className={`ml-[1.5px] -mb-[1px] h-[27px] w-[27px] shrink-0 sm:h-[34px] sm:w-[34px] lg:h-[39px] lg:w-[39px] ${
+            className={`mx-[1px] -mb-[1px] h-[21px] w-[21px] shrink-0 sm:h-[31px] sm:w-[31px] lg:h-[37px] lg:w-[37px] ${
               shouldSpin ? 'animate-vinyl-spin' : ''
             }`}
             aria-hidden="true"
@@ -148,6 +148,9 @@ export const StudioHeader: React.FC = () => {
             <circle cx="22" cy="22" r="6.3" fill="#FF5D0A" />
             <circle cx="22" cy="22" r="2.2" fill="#111112" />
           </svg>
+          <span className="font-display text-[23px] leading-none font-extrabold tracking-[-0.04em] text-[#111112] sm:text-[34px] lg:text-[42px]">
+            UR MUSIC
+          </span>
         </button>
 
         {/* Black "+ Paste MP3 ⌄" Capsule Dropdown Button */}
@@ -221,7 +224,7 @@ export const StudioHeader: React.FC = () => {
                       Upload Local MP3 / WAV
                     </div>
                     <div className="truncate text-[10.5px] text-white/50">
-                      Load local audio onto STUDIO Deck
+                      Load local audio onto YOUR MUSIC Deck
                     </div>
                   </div>
                 </button>

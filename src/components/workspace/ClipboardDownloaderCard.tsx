@@ -30,7 +30,7 @@ function formatShortUrl(raw: string): string {
 
 function toSafeFilename(title: string): string {
   const cleaned = title.replace(/[<>:"/\\|?*]+/g, '').trim();
-  return cleaned || 'studio-track';
+  return cleaned || 'your-music-track';
 }
 
 export const ClipboardDownloaderCard: React.FC = () => {
@@ -184,7 +184,7 @@ export const ClipboardDownloaderCard: React.FC = () => {
           </button>
 
           <span
-            title="Press Ctrl+V anywhere in STUDIO to auto-download a copied audio link"
+            title="Press Ctrl+V anywhere in YOUR MUSIC to auto-download a copied audio link"
             className="hidden items-center gap-1 rounded-full border border-black/[0.06] bg-[#F7F7F8] px-2 py-1 text-[10px] font-medium leading-none text-[#76767E] xl:inline-flex"
           >
             <kbd className="font-sans font-semibold text-[#111112]">Ctrl+V</kbd>
