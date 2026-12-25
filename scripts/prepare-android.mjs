@@ -116,7 +116,63 @@ function patchBuildGradle() {
   console.log('[prepare-android] Verified versionCode 1 & versionName "1.0.0" in app/build.gradle');
 }
 
+function patchMainActivityInsets() {
+  const activityDir = path.join(MAIN_DIR, 'java', 'com', 'aduvjp2k3', 'yourmusic');
+  fs.mkdirSync(activityDir, { recursive: true });
+  const activityPath = path.join(activityDir, 'MainActivity.java');
+
+  const javaSource = `package com.aduvjp2k3.yourmusic;
+
+import android.graphics.Color;
+import android.os.Bundle;
+import android.view.View;
+import androidx.core.graphics.Insets;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowCompat;
+import androidx.core.view.WindowInsetsCompat;
+import androidx.core.view.WindowInsetsControllerCompat;
+import com.getcapacitor.BridgeActivity;
+
+public class MainActivity extends BridgeActivity {
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+
+        WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
+        getWindow().setStatusBarColor(Color.parseColor("#F7F7F8"));
+        getWindow().setNavigationBarColor(Color.parseColor("#0D0D0E"));
+
+        View content = findViewById(android.R.id.content);
+        if (content != null) {
+            content.setBackgroundColor(Color.parseColor("#F7F7F8"));
+            ViewCompat.setOnApplyWindowInsetsListener(content, (view, windowInsets) -> {
+                Insets bars = windowInsets.getInsets(
+                    WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout()
+                );
+                view.setPadding(bars.left, bars.top, bars.right, bars.bottom);
+                return WindowInsetsCompat.CONSUMED;
+            });
+            ViewCompat.requestApplyInsets(content);
+        }
+
+        WindowInsetsControllerCompat controller =
+            WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView());
+        if (controller != null) {
+            controller.setAppearanceLightStatusBars(true);
+            controller.setAppearanceLightNavigationBars(false);
+        }
+    }
+}
+`;
+
+  fs.writeFileSync(activityPath, javaSource, 'utf8');
+  console.log(
+    '[prepare-android] Patched MainActivity.java with Android 12-16 systemBars + displayCutout WindowInsets & light status bar icons',
+  );
+}
+
 patchAndroidManifest();
 patchLauncherIcons();
 patchBuildGradle();
+patchMainActivityInsets();
 console.log('[prepare-android] Android project preparation complete.');

@@ -405,15 +405,15 @@ export const StudioPlayerDeck: React.FC = () => {
 
         {/* Empty Deck Sleek Call-to-Action Overlay */}
         {!hasTrack && (
-          <div className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-2.5 bg-black/52 px-4 text-center backdrop-blur-[2px]">
+          <div className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-2.5 bg-black/52 px-6 text-center backdrop-blur-[2px]">
             <div className="flex h-11 w-11 items-center justify-center rounded-full border border-[#FF5D0A]/40 bg-[#121216]/90 text-[#FF5D0A] shadow-[0_0_24px_rgba(255,93,10,0.28)]">
               <Disc3 className="h-5 w-5" />
             </div>
-            <div>
+            <div className="max-w-[260px] sm:max-w-none">
               <p className="font-display text-[15px] font-bold tracking-tight text-white sm:text-[16px]">
                 Ready for Your Music
               </p>
-              <p className="mt-0.5 text-[11.5px] text-white/55">
+              <p className="mt-0.5 text-[11.5px] leading-snug text-white/55">
                 Upload local MP3 / WAV audio or paste a link to spin
               </p>
             </div>
@@ -445,8 +445,8 @@ export const StudioPlayerDeck: React.FC = () => {
           </span>
         )}
 
-        {/* Right-Edge 60fps Stereo LED VU Meters */}
-        <StereoVuMeters />
+        {/* Right-Edge 60fps Stereo LED VU Meters (shown when a track is loaded so empty mobile prompt stays centered & unobstructed) */}
+        {hasTrack && <StereoVuMeters />}
       </div>
 
       {/* Row 3: Interactive Peak Waveform Scrubber + A–B Loop Slicer */}

@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { useStudio } from '../../context/StudioContext';
 import type { NotificationItem, StudioTrack } from '../../types/studio';
+import { DynamicIslandBar } from './DynamicIslandBar';
 
 function formatTime(sec: number): string {
   if (!Number.isFinite(sec) || sec < 0) return '00:00';
@@ -114,9 +115,14 @@ export const TopScheduleBar: React.FC = () => {
   };
 
   return (
-    <header className="relative z-40 flex w-full items-center gap-2 sm:gap-3 lg:gap-5">
-      {/* Far-left subtle STUDIO vinyl/clock mini-mark aligned with LeftNavRail (desktop only) */}
-      <div className="hidden w-[52px] shrink-0 items-center justify-center lg:flex">
+    <header className="relative z-40 w-full">
+      {/* Mobile & Tablet (< lg): Interactive Spring-Morphing Dynamic Island Bar */}
+      <DynamicIslandBar />
+
+      {/* Desktop (lg+): Iconic Full-Rounded Dark Capsule & Vibrant Orange Track Queue */}
+      <div className="hidden w-full items-center gap-5 lg:flex">
+        {/* Far-left subtle YOUR MUSIC vinyl/clock mini-mark aligned with LeftNavRail */}
+        <div className="flex w-[52px] shrink-0 items-center justify-center">
         <button
           type="button"
           onClick={() => setActiveTab('deck')}
@@ -404,6 +410,7 @@ export const TopScheduleBar: React.FC = () => {
             )}
           </AnimatePresence>
         </div>
+      </div>
       </div>
     </header>
   );

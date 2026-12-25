@@ -81,9 +81,9 @@ export default function App() {
         isDeck ? 'lg:h-screen lg:overflow-hidden' : ''
       } ${settings.ambientGlow ? 'studio-canvas' : 'studio-canvas-muted'}`}
     >
-      {/* Responsive Studio Frame: natural mobile/tablet flow with bottom-dock clearance, exact 1440×900 desktop fit */}
+      {/* Responsive Studio Frame: safe top inset below iOS Dynamic Island & Android status bar, exact 1440×900 desktop fit */}
       <div
-        className={`mx-auto flex min-h-[100dvh] max-w-[1520px] flex-col px-3 pt-2.5 pb-24 sm:px-5 sm:pt-3 lg:px-7 lg:pt-3 lg:pb-3.5 ${
+        className={`pt-safe-top mx-auto flex min-h-[100dvh] max-w-[1520px] flex-col px-3 pb-24 sm:px-5 lg:px-7 lg:pt-3 lg:pb-3.5 ${
           isDeck ? 'lg:h-full' : ''
         }`}
       >

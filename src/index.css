@@ -55,8 +55,14 @@ body {
   overflow-x: clip;
 }
 
-.pb-safe {
-  padding-bottom: max(1rem, env(safe-area-inset-bottom, 0px));
+@layer utilities {
+  .pt-safe-top {
+    padding-top: calc(env(safe-area-inset-top, 0px) + 12px);
+  }
+
+  .pb-safe {
+    padding-bottom: max(1rem, env(safe-area-inset-bottom, 0px));
+  }
 }
 
 /* Signature STUDIO light warm-gray canvas with refined ambient orange glow */

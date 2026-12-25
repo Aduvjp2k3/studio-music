@@ -364,6 +364,7 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
   // Refs for clean async callbacks / polling cleanup
   const pollTimersRef = useRef<Map<string, number>>(new Map());
+  const lastMediaPosSyncRef = useRef<number>(0);
   const tracksRef = useRef<StudioTrack[]>(tracks);
   const currentTrackIdRef = useRef<string | null>(currentTrackId);
   const repeatModeRef = useRef<RepeatMode>(repeatMode);
@@ -608,6 +609,122 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     });
     return unsubEnded;
   }, [playNext]);
+
+  // Native Hardware Dynamic Island & Lock-Screen Media Session API integration
+  useEffect(() => {
+    if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) return;
+    const ms = navigator.mediaSession;
+
+    if (!currentTrack) {
+      ms.metadata = null;
+      ms.playbackState = 'none';
+      return;
+    }
+
+    if (typeof MediaMetadata !== 'undefined') {
+      let artworkSrc = currentTrack.coverUrl;
+      try {
+        artworkSrc = new URL(currentTrack.coverUrl, window.location.href).href;
+      } catch {
+        // Keep raw URL if relative resolution fails
+      }
+
+      ms.metadata = new MediaMetadata({
+        title: currentTrack.title,
+        artist: currentTrack.artist,
+        album: currentTrack.album || 'YOUR MUSIC',
+        artwork: [
+          { src: artworkSrc, sizes: '512x512', type: 'image/png' },
+          { src: artworkSrc, sizes: '192x192', type: 'image/png' },
+        ],
+      });
+    }
+
+    ms.playbackState = isPlaying ? 'playing' : 'paused';
+  }, [currentTrack, isPlaying]);
+
+  useEffect(() => {
+    if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) return;
+    const ms = navigator.mediaSession;
+
+    const safeSetHandler = (
+      action: MediaSessionAction,
+      handler: MediaSessionActionHandler | null,
+    ) => {
+      try {
+        ms.setActionHandler(action, handler);
+      } catch {
+        // Ignore unsupported media session actions
+      }
+    };
+
+    safeSetHandler('play', () => {
+      if (tracksRef.current.length > 0) audioEngine.play();
+    });
+    safeSetHandler('pause', () => {
+      audioEngine.pause();
+    });
+    safeSetHandler('stop', () => {
+      audioEngine.stop();
+    });
+    safeSetHandler('previoustrack', () => {
+      playPrev();
+    });
+    safeSetHandler('nexttrack', () => {
+      playNext();
+    });
+    safeSetHandler('seekto', (details) => {
+      if (typeof details.seekTime === 'number' && Number.isFinite(details.seekTime)) {
+        audioEngine.seek(details.seekTime);
+      }
+    });
+    safeSetHandler('seekbackward', (details) => {
+      audioEngine.nudgeTime(-(details.seekOffset || 10));
+    });
+    safeSetHandler('seekforward', (details) => {
+      audioEngine.nudgeTime(details.seekOffset || 10);
+    });
+
+    return () => {
+      safeSetHandler('play', null);
+      safeSetHandler('pause', null);
+      safeSetHandler('stop', null);
+      safeSetHandler('previoustrack', null);
+      safeSetHandler('nexttrack', null);
+      safeSetHandler('seekto', null);
+      safeSetHandler('seekbackward', null);
+      safeSetHandler('seekforward', null);
+    };
+  }, [playNext, playPrev]);
+
+  useEffect(() => {
+    if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) return;
+    const ms = navigator.mediaSession;
+    if (typeof ms.setPositionState !== 'function') return;
+
+    if (!currentTrack || !Number.isFinite(duration) || duration <= 0) {
+      try {
+        ms.setPositionState();
+      } catch {
+        // Ignore unsupported clear
+      }
+      return;
+    }
+
+    const now = performance.now();
+    if (isPlaying && now - lastMediaPosSyncRef.current < 950) return;
+    lastMediaPosSyncRef.current = now;
+
+    try {
+      ms.setPositionState({
+        duration,
+        playbackRate: Math.max(0.55, Math.min(1.45, dsp.speed)),
+        position: Math.max(0, Math.min(duration, currentTime)),
+      });
+    } catch {
+      // Ignore transient position state errors
+    }
+  }, [currentTrack, currentTime, duration, isPlaying, dsp.speed]);
 
   // Fetch backend health & persisted MP3 tracks (respects settings.apiBaseUrl)
   const refreshBackend = useCallback(async (baseOverride?: string): Promise<BackendHealth> => {
