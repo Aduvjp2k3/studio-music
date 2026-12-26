@@ -59,7 +59,7 @@ export interface BackendTrackPayload {
   title: string;
   artist?: string;
   sourceUrl?: string;
-  sourceType?: 'youtube' | 'soundcloud' | 'direct' | 'upload';
+  sourceType?: 'youtube' | 'soundcloud' | 'tiktok' | 'direct' | 'upload';
   filename?: string;
   mimeType?: string;
   sizeBytes?: number;

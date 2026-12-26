@@ -36,6 +36,7 @@ import {
   deleteLocalVaultTrack,
   getAllLocalVaultTracks,
   putLocalVaultTrack,
+  updateLocalTrackCover,
   updateLocalVaultTrack,
   type StoredLocalTrack,
 } from '../utils/localVaultDb';
@@ -67,11 +68,28 @@ import {
   subscribeNativeDownloadProgress,
   updateNativeYtDlp,
 } from '../utils/nativeDownloader';
-import { extractEmbeddedMp3Cover } from '../utils/id3Art';
+import {
+  extractEmbeddedAudioCover,
+  fetchCoverAsDataUrl,
+  generateUniqueTrackCover,
+} from '../utils/id3Art';
 
 const SETTINGS_STORAGE_KEY = 'studio.settings.v1';
 const DEVICE_TRACKS_STORAGE_KEY = 'studio.deviceTracks.v1';
 const NATIVE_DOWNLOADS_STORAGE_KEY = 'studio.nativeDownloads.v1';
+export const DEFAULT_CLOUD_API_BASE = 'https://mp3-backend-production.up.railway.app';
+
+function isLocalWebHost(): boolean {
+  if (typeof window === 'undefined') return true;
+  const host = window.location.hostname;
+  return host === 'localhost' || host === '127.0.0.1' || host === '::1';
+}
+
+function isGenericPlaceholderCover(coverUrl?: string | null): boolean {
+  if (!coverUrl || !coverUrl.trim()) return true;
+  const cleaned = coverUrl.trim();
+  return cleaned === DEFAULT_COVER_URL || cleaned.endsWith('/assets/artwork-cover.png');
+}
 
 function loadStoredNativeDownloads(): StudioTrack[] {
   if (typeof window === 'undefined') return [];
@@ -360,6 +378,37 @@ function resolveApiUrl(path: string, apiBase: string): string {
   return `${base}${path.startsWith('/') ? path : `/${path}`}`;
 }
 
+function resolveApiAssetUrl(url: string | undefined | null, apiBase: string): string | undefined {
+  if (!url || !url.trim()) return undefined;
+  const trimmed = url.trim();
+  if (/^(https?:|blob:|data:)/i.test(trimmed)) return trimmed;
+  if (trimmed.startsWith('/api/')) {
+    return resolveApiUrl(trimmed, apiBase);
+  }
+  return trimmed;
+}
+
+function resolveEffectiveApi(baseOverride?: string, settingsBase = ''): {
+  apiBase: string;
+  isCloudDefault: boolean;
+} {
+  const override = normalizeApiBase(baseOverride || '');
+  if (override) {
+    return { apiBase: override, isCloudDefault: false };
+  }
+  const configured = normalizeApiBase(settingsBase || '');
+  if (configured) {
+    return { apiBase: configured, isCloudDefault: false };
+  }
+  if (isNativeAndroid()) {
+    return { apiBase: '', isCloudDefault: false };
+  }
+  if (isLocalWebHost()) {
+    return { apiBase: '', isCloudDefault: false };
+  }
+  return { apiBase: DEFAULT_CLOUD_API_BASE, isCloudDefault: true };
+}
+
 function titleFromDirectUrl(url: string): string {
   try {
     const parsed = new URL(url);
@@ -374,15 +423,14 @@ function titleFromDirectUrl(url: string): string {
 
 function mapBackendTrack(raw: BackendTrackPayload, apiBase: string): StudioTrack {
   const sourceType = raw.sourceType ?? 'direct';
-  const rawCover = raw.coverUrl?.trim();
-  const coverUrl = rawCover
-    ? rawCover.startsWith('/api/')
-      ? resolveApiUrl(rawCover, apiBase)
-      : rawCover
-    : DEFAULT_COVER_URL;
+  const title = raw.title || 'Untitled Track';
+  const artist = raw.artist || 'Imported Audio';
+  const resolvedCover = resolveApiAssetUrl(raw.coverUrl, apiBase);
+  const coverUrl = resolvedCover || generateUniqueTrackCover(title, artist);
 
   const genreMap: Record<string, string> = {
     youtube: 'YouTube MP3',
+    tiktok: 'TikTok MP3',
     soundcloud: 'SoundCloud',
     direct: 'Direct Audio',
     upload: 'Local Master',
@@ -390,20 +438,20 @@ function mapBackendTrack(raw: BackendTrackPayload, apiBase: string): StudioTrack
 
   return {
     id: raw.id,
-    title: raw.title || 'Untitled Track',
-    artist: raw.artist || 'Imported Audio',
+    title,
+    artist,
     genre: genreMap[sourceType] ?? 'Imported',
     bpm: 112 + ((raw.id.charCodeAt(0) || 0) % 24),
     duration: typeof raw.duration === 'number' && raw.duration > 0 ? raw.duration : 185,
     coverUrl,
-    audioUrl: resolveApiUrl(raw.audioUrl, apiBase),
-    downloadUrl: resolveApiUrl(raw.downloadUrl, apiBase),
+    audioUrl: resolveApiAssetUrl(raw.audioUrl, apiBase),
+    downloadUrl: resolveApiAssetUrl(raw.downloadUrl, apiBase),
     sourceType,
     sourceUrl: raw.sourceUrl,
     sizeBytes: raw.sizeBytes,
     favorite: Boolean(raw.favorite),
     createdAt: raw.createdAt || new Date().toISOString(),
-    peaks: generateWaveformPeaks(raw.id || raw.title, 72),
+    peaks: generateWaveformPeaks(raw.id || title, 72),
   };
 }
 
@@ -425,7 +473,7 @@ function hydrateStoredLocalTrack(rec: StoredLocalTrack): StudioTrack {
     duration: rec.duration,
     coverUrl: rec.coverUrl
       ? rec.coverUrl.replace(/^\/assets\//, './assets/')
-      : DEFAULT_COVER_URL,
+      : generateUniqueTrackCover(rec.title, rec.artist),
     audioUrl,
     downloadUrl,
     sourceType: rec.sourceType,
@@ -433,6 +481,7 @@ function hydrateStoredLocalTrack(rec: StoredLocalTrack): StudioTrack {
     sizeBytes: rec.sizeBytes,
     favorite: rec.favorite,
     createdAt: rec.createdAt,
+    mimeType: rec.mimeType,
     peaks: rec.peaks?.length ? rec.peaks : generateWaveformPeaks(rec.id, 72),
   };
 }
@@ -656,7 +705,7 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     void checkForUpdates(false);
   }, [checkForUpdates]);
 
-  // Hydrate persistent browser IndexedDB vault on mount
+  // Hydrate persistent browser IndexedDB vault on mount + auto-upgrade generic covers per song
   useEffect(() => {
     let active = true;
     void getAllLocalVaultTracks().then((stored) => {
@@ -682,6 +731,24 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         }
         return merged;
       });
+
+      // Automatically extract real embedded art (or unique vinyl sleeve) for older tracks with generic cover
+      void (async () => {
+        for (const rec of stored) {
+          if (!active) break;
+          if (!isGenericPlaceholderCover(rec.coverUrl)) continue;
+          let upgradedCover: string | null = null;
+          if (rec.fileBlob) {
+            upgradedCover = await extractEmbeddedAudioCover(rec.fileBlob, rec.fileName);
+          }
+          const finalCover = upgradedCover || generateUniqueTrackCover(rec.title, rec.artist);
+          if (!active) break;
+          await updateLocalTrackCover(rec.id, finalCover);
+          setTracks((prev) =>
+            prev.map((t) => (t.id === rec.id ? { ...t, coverUrl: finalCover } : t)),
+          );
+        }
+      })();
     });
 
     return () => {
@@ -1065,13 +1132,14 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     return () => unsub();
   }, []);
 
-  // Fetch backend health & persisted MP3 tracks (uses on-device yt-dlp on Android APK when apiBaseUrl is blank)
+  // Fetch backend health & persisted MP3 tracks (uses on-device yt-dlp on Android APK, Vite proxy on localhost, Railway Cloud on public web)
   const refreshBackend = useCallback(async (baseOverride?: string): Promise<BackendHealth> => {
-    const apiBase =
-      typeof baseOverride === 'string' ? baseOverride : settingsRef.current.apiBaseUrl;
-    const normalizedBase = normalizeApiBase(apiBase);
+    const { apiBase, isCloudDefault } = resolveEffectiveApi(
+      baseOverride,
+      settingsRef.current.apiBaseUrl,
+    );
 
-    if (isNativeAndroid() && !normalizedBase) {
+    if (isNativeAndroid() && !apiBase) {
       const nativeStatus = await getNativeEngineStatus();
       const nativeHealth: BackendHealth = {
         ok: nativeStatus.ok,
@@ -1090,11 +1158,7 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     }
 
     try {
-      const [healthRes, tracksRes] = await Promise.all([
-        fetch(resolveApiUrl('/api/health', apiBase), { cache: 'no-store' }),
-        fetch(resolveApiUrl('/api/tracks', apiBase), { cache: 'no-store' }),
-      ]);
-
+      const healthRes = await fetch(resolveApiUrl('/api/health', apiBase), { cache: 'no-store' });
       const contentType = healthRes.headers.get('content-type') || '';
       if (!healthRes.ok || !contentType.includes('application/json')) {
         throw new Error(`Health ${healthRes.status}`);
@@ -1116,39 +1180,43 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           directAudio: healthJson.capabilities?.directAudio ?? true,
         },
         ytDlpVersion: healthJson.ytDlpVersion ?? null,
-        trackCount: healthJson.trackCount ?? 0,
+        trackCount: isCloudDefault ? localVaultIdsRef.current.size : (healthJson.trackCount ?? 0),
         isOnDeviceNative: false,
       };
       setBackendHealth(nextHealth);
 
-      if (tracksRes.ok) {
-        const tracksJson = (await tracksRes.json()) as { tracks?: BackendTrackPayload[] };
-        const persisted = (tracksJson.tracks ?? []).map((item) =>
-          mapBackendTrack(item, apiBase),
-        );
-        setTracks((prev) => {
-          const browserAndDeviceVault = prev.filter(
-            (t) =>
-              t.sourceType === 'device' ||
-              nativeDownloadIdsRef.current.has(t.id) ||
-              localVaultIdsRef.current.has(t.id) ||
-              (t.sourceType === 'upload' && t.audioUrl?.startsWith('blob:')),
+      // Per-browser privacy on shared Railway cloud backend: do NOT import other visitors' /api/tracks!
+      if (!isCloudDefault) {
+        const tracksRes = await fetch(resolveApiUrl('/api/tracks', apiBase), { cache: 'no-store' });
+        if (tracksRes.ok) {
+          const tracksJson = (await tracksRes.json()) as { tracks?: BackendTrackPayload[] };
+          const persisted = (tracksJson.tracks ?? []).map((item) =>
+            mapBackendTrack(item, apiBase),
           );
-          const seen = new Set<string>();
-          const merged: StudioTrack[] = [];
-          for (const t of [...persisted, ...browserAndDeviceVault]) {
-            if (!seen.has(t.id)) {
-              seen.add(t.id);
-              merged.push(t);
+          setTracks((prev) => {
+            const browserAndDeviceVault = prev.filter(
+              (t) =>
+                t.sourceType === 'device' ||
+                nativeDownloadIdsRef.current.has(t.id) ||
+                localVaultIdsRef.current.has(t.id) ||
+                (t.sourceType === 'upload' && t.audioUrl?.startsWith('blob:')),
+            );
+            const seen = new Set<string>();
+            const merged: StudioTrack[] = [];
+            for (const t of [...persisted, ...browserAndDeviceVault]) {
+              if (!seen.has(t.id)) {
+                seen.add(t.id);
+                merged.push(t);
+              }
             }
-          }
-          if (!currentTrackIdRef.current && merged.length > 0) {
-            setCurrentTrackId(merged[0].id);
-            setDuration(merged[0].duration);
-            audioEngine.loadTrack(merged[0], false);
-          }
-          return merged;
-        });
+            if (!currentTrackIdRef.current && merged.length > 0) {
+              setCurrentTrackId(merged[0].id);
+              setDuration(merged[0].duration);
+              audioEngine.loadTrack(merged[0], false);
+            }
+            return merged;
+          });
+        }
       }
 
       return nextHealth;
@@ -1211,11 +1279,14 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         return;
       }
 
-      const apiBase = settingsRef.current.apiBaseUrl;
+      const { apiBase, isCloudDefault } = resolveEffectiveApi(
+        undefined,
+        settingsRef.current.apiBaseUrl,
+      );
       const isDirectAudio = DIRECT_AUDIO_URL_RE.test(cleanUrl);
 
       // Standalone Android APK: run embedded on-device yt-dlp + ffmpeg directly on the phone!
-      if (isNativeAndroid() && !normalizeApiBase(apiBase)) {
+      if (isNativeAndroid() && !apiBase) {
         const jobId = `native-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
         const createdAt = new Date().toISOString();
         setDownloadJobs((prev) => [
@@ -1315,7 +1386,7 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             genre: 'Direct Audio',
             bpm: 118,
             duration: 185,
-            coverUrl: DEFAULT_COVER_URL,
+            coverUrl: generateUniqueTrackCover(title, 'Direct Audio Stream'),
             sourceType: 'direct',
             sourceUrl: cleanUrl,
             favorite: false,
@@ -1475,9 +1546,61 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
               }
 
               if (payload.status === 'done' && mappedTrack) {
+                let finalTrack: StudioTrack = mappedTrack;
+
+                // On public Railway cloud backend, save the MP3 + cover privately into this browser's IndexedDB Vault!
+                if (isCloudDefault && mappedTrack.audioUrl) {
+                  try {
+                    const [audioRes, coverDataUrl] = await Promise.all([
+                      fetch(mappedTrack.audioUrl, { mode: 'cors' }),
+                      mappedTrack.coverUrl && !mappedTrack.coverUrl.startsWith('data:')
+                        ? fetchCoverAsDataUrl(mappedTrack.coverUrl)
+                        : Promise.resolve(null),
+                    ]);
+                    if (audioRes.ok) {
+                      const audioBlob = await audioRes.blob();
+                      const embeddedCover =
+                        coverDataUrl ||
+                        (await extractEmbeddedAudioCover(audioBlob, `${mappedTrack.title}.mp3`)) ||
+                        generateUniqueTrackCover(mappedTrack.title, mappedTrack.artist);
+
+                      const storedRec: StoredLocalTrack = {
+                        id: mappedTrack.id,
+                        title: mappedTrack.title,
+                        artist: mappedTrack.artist,
+                        genre: mappedTrack.genre,
+                        bpm: mappedTrack.bpm,
+                        duration: mappedTrack.duration,
+                        coverUrl: embeddedCover,
+                        sourceType: mappedTrack.sourceType,
+                        sourceUrl: mappedTrack.sourceUrl,
+                        sizeBytes: audioBlob.size || mappedTrack.sizeBytes,
+                        favorite: false,
+                        createdAt: mappedTrack.createdAt,
+                        peaks: mappedTrack.peaks,
+                        fileBlob: audioBlob,
+                        fileName: `${mappedTrack.title}.mp3`,
+                        mimeType: audioBlob.type || 'audio/mpeg',
+                      };
+                      localVaultIdsRef.current.add(storedRec.id);
+                      await putLocalVaultTrack(storedRec);
+                      finalTrack = hydrateStoredLocalTrack(storedRec);
+                    }
+                  } catch {
+                    // Graceful fallback: stream directly from Railway URLs if blob save fails
+                  }
+                }
+
+                setDownloadJobs((prev) =>
+                  prev.map((j) =>
+                    j.id === jobId
+                      ? { ...j, thumbnail: finalTrack.coverUrl, track: finalTrack }
+                      : j,
+                  ),
+                );
                 setTracks((prev) => [
-                  mappedTrack,
-                  ...prev.filter((t) => t.id !== mappedTrack.id),
+                  finalTrack,
+                  ...prev.filter((t) => t.id !== finalTrack.id),
                 ]);
                 setBackendHealth((prev) => ({
                   ...prev,
@@ -1485,18 +1608,18 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
                   trackCount: (prev.trackCount ?? 0) + 1,
                 }));
                 addNotification({
-                  title: `Downloaded ${mappedTrack.title}`,
-                  description: `${mappedTrack.artist} · Ready to spin or export .mp3`,
+                  title: `Downloaded ${finalTrack.title}`,
+                  description: `${finalTrack.artist} · Ready to spin or export .mp3`,
                   type: 'download',
-                  trackId: mappedTrack.id,
+                  trackId: finalTrack.id,
                 });
-                pushToast(`Ready in Vault: "${mappedTrack.title}"`, 'success');
+                pushToast(`Ready in Vault: "${finalTrack.title}"`, 'success');
                 if (settingsRef.current.autoPlayDownloaded || !currentTrackIdRef.current) {
-                  setCurrentTrackId(mappedTrack.id);
+                  setCurrentTrackId(finalTrack.id);
                   setLoopAState(null);
                   setLoopBState(null);
-                  setDuration(mappedTrack.duration);
-                  audioEngine.loadTrack(mappedTrack, settingsRef.current.autoPlayDownloaded);
+                  setDuration(finalTrack.duration);
+                  audioEngine.loadTrack(finalTrack, settingsRef.current.autoPlayDownloaded);
                 }
               } else if (payload.status === 'error') {
                 pushToast(payload.error || 'Download failed — verify link and try again', 'warning');
@@ -1694,12 +1817,20 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         return;
       }
 
-      const apiBase = settingsRef.current.apiBaseUrl;
+      const { apiBase, isCloudDefault } = resolveEffectiveApi(
+        undefined,
+        settingsRef.current.apiBaseUrl,
+      );
       let lastCreated: StudioTrack | null = null;
       let storedInBrowser = false;
 
       for (const file of files) {
-        if (backendHealthRef.current.ok) {
+        const baseTitle = file.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').trim() || 'Local Audio';
+        const embeddedCover = await extractEmbeddedAudioCover(file, file.name);
+        const resolvedCover = embeddedCover || generateUniqueTrackCover(baseTitle, 'Browser Vault');
+
+        // Only upload local files to a private local/self-hosted server — keep public cloud uploads 100% private in browser IndexedDB!
+        if (backendHealthRef.current.ok && !isCloudDefault && !isNativeAndroid()) {
           try {
             const res = await fetch(resolveApiUrl('/api/upload', apiBase), {
               method: 'POST',
@@ -1712,7 +1843,11 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
             if (res.ok) {
               const payload = (await res.json()) as { track: BackendTrackPayload };
-              const track = mapBackendTrack(payload.track, apiBase);
+              const mapped = mapBackendTrack(payload.track, apiBase);
+              const track: StudioTrack = {
+                ...mapped,
+                coverUrl: embeddedCover || mapped.coverUrl || resolvedCover,
+              };
               lastCreated = track;
               setTracks((prev) => [track, ...prev.filter((t) => t.id !== track.id)]);
               addNotification({
@@ -1730,19 +1865,17 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
         storedInBrowser = true;
         const id = `local-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-        const baseTitle = file.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').trim();
         const createdAt = new Date().toISOString();
         const peaks = generateWaveformPeaks(file.name, 72);
-        const embeddedCover = await extractEmbeddedMp3Cover(file);
 
         const storedRecord: StoredLocalTrack = {
           id,
-          title: baseTitle || 'Local Audio',
+          title: baseTitle,
           artist: 'Browser Vault',
           genre: 'Local Audio',
           bpm: 116,
           duration: 180,
-          coverUrl: embeddedCover || DEFAULT_COVER_URL,
+          coverUrl: resolvedCover,
           sourceType: 'upload',
           sizeBytes: file.size,
           favorite: false,
@@ -1750,6 +1883,7 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           peaks,
           fileBlob: file,
           fileName: file.name,
+          mimeType: file.type || 'audio/mpeg',
         };
 
         localVaultIdsRef.current.add(id);
@@ -1954,8 +2088,9 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         await deleteLocalVaultTrack(target.id);
       } else {
         try {
+          const { apiBase } = resolveEffectiveApi(undefined, settingsRef.current.apiBaseUrl);
           await fetch(
-            resolveApiUrl(`/api/tracks/${encodeURIComponent(trackId)}`, settingsRef.current.apiBaseUrl),
+            resolveApiUrl(`/api/tracks/${encodeURIComponent(trackId)}`, apiBase),
             { method: 'DELETE' },
           );
           setBackendHealth((prev) => ({
@@ -2029,8 +2164,9 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
     if (!target.audioUrl?.startsWith('blob:')) {
       try {
+        const { apiBase } = resolveEffectiveApi(undefined, settingsRef.current.apiBaseUrl);
         await fetch(
-          resolveApiUrl(`/api/tracks/${encodeURIComponent(trackId)}`, settingsRef.current.apiBaseUrl),
+          resolveApiUrl(`/api/tracks/${encodeURIComponent(trackId)}`, apiBase),
           {
             method: 'PATCH',
             headers: { 'Content-Type': 'application/json' },

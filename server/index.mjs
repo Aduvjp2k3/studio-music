@@ -17,11 +17,19 @@ import {
   validateAndNormalizeUrl,
 } from './downloader.mjs';
 
-const HOST = process.env.HOST || '127.0.0.1';
+const IS_CLOUD = Boolean(
+  process.env.RAILWAY_ENVIRONMENT ||
+    process.env.RAILWAY_PROJECT_ID ||
+    process.env.RAILWAY_SERVICE_ID ||
+    process.env.ENABLE_AUTO_CLEANUP === '1',
+);
+const HOST = process.env.HOST || (IS_CLOUD ? '0.0.0.0' : '127.0.0.1');
 const PORT = Number(process.env.PORT || 3001);
 const MAX_UPLOAD_BYTES = 150 * 1024 * 1024; // 150 MB
 const MAX_JSON_BYTES = 210 * 1024 * 1024; // allows base64-encoded 150 MB audio
 const MAX_JOBS_RETAINED = 100;
+const CLOUD_RETENTION_MS = Number(process.env.RETENTION_HOURS || 24) * 60 * 60 * 1000;
+const CLEANUP_INTERVAL_MS = 60 * 60 * 1000; // 1 hour
 
 /** @type {Array<Record<string, any>>} */
 let libraryTracks = [];
@@ -109,6 +117,63 @@ function saveLibrary() {
       console.error('[server] Failed to save library.json:', err.message);
     });
   return persistQueue;
+}
+
+async function pruneExpiredCloudFiles() {
+  const cutoff = Date.now() - CLOUD_RETENTION_MS;
+  const kept = [];
+  let removedTracks = 0;
+
+  for (const track of libraryTracks) {
+    const createdMs = Date.parse(track.createdAt || '');
+    if (Number.isFinite(createdMs) && createdMs < cutoff) {
+      removedTracks += 1;
+      await fsp.unlink(path.join(DOWNLOADS_DIR, track.filename)).catch(() => {});
+      if (track.coverFilename) {
+        await fsp.unlink(path.join(DOWNLOADS_DIR, track.coverFilename)).catch(() => {});
+      }
+    } else {
+      kept.push(track);
+    }
+  }
+
+  if (removedTracks > 0) {
+    libraryTracks = kept;
+    await saveLibrary();
+  }
+
+  // Also prune orphaned files in downloads/ older than retention window
+  const referenced = new Set(['library.json', '.gitkeep']);
+  for (const track of libraryTracks) {
+    if (track.filename) referenced.add(track.filename);
+    if (track.coverFilename) referenced.add(track.coverFilename);
+  }
+
+  let removedOrphans = 0;
+  try {
+    const entries = await fsp.readdir(DOWNLOADS_DIR);
+    for (const name of entries) {
+      if (referenced.has(name)) continue;
+      const fullPath = path.join(DOWNLOADS_DIR, name);
+      try {
+        const stat = await fsp.stat(fullPath);
+        if (stat.isFile() && stat.mtimeMs < cutoff) {
+          await fsp.unlink(fullPath);
+          removedOrphans += 1;
+        }
+      } catch {
+        // ignore
+      }
+    }
+  } catch {
+    // ignore
+  }
+
+  if (removedTracks > 0 || removedOrphans > 0) {
+    console.log(
+      `[STUDIO Backend] Cloud cleanup pruned ${removedTracks} expired tracks and ${removedOrphans} orphaned files`,
+    );
+  }
 }
 
 function createId(prefix) {
@@ -546,6 +611,16 @@ async function handleRequest(req, res) {
 
   const pathname = parsedUrl.pathname.replace(/\/+$/, '') || '/';
 
+  // GET /
+  if ((method === 'GET' || isHead) && pathname === '/') {
+    sendJson(res, 200, {
+      ok: true,
+      service: 'studio-mp3-backend',
+      health: '/api/health',
+    });
+    return;
+  }
+
   // GET /api/health
   if ((method === 'GET' || isHead) && pathname === '/api/health') {
     const caps = await detectCapabilities();
@@ -696,6 +771,14 @@ async function main() {
   await loadLibrary();
   const caps = await detectCapabilities(true);
 
+  if (IS_CLOUD) {
+    void pruneExpiredCloudFiles();
+    const cleanupTimer = setInterval(() => {
+      void pruneExpiredCloudFiles();
+    }, CLEANUP_INTERVAL_MS);
+    cleanupTimer.unref();
+  }
+
   const server = http.createServer((req, res) => {
     handleRequest(req, res).catch((err) => {
       const status = Number(err?.statusCode || 500);
@@ -709,7 +792,7 @@ async function main() {
 
   server.listen(PORT, HOST, () => {
     console.log(
-      `[STUDIO Backend] Listening on http://${HOST}:${PORT} | yt-dlp: ${
+      `[STUDIO Backend] Listening on http://${HOST}:${PORT} | cloud: ${IS_CLOUD} | yt-dlp: ${
         caps.ytDlp ? `ready (${caps.ytDlpVersion})` : 'unavailable'
       } | ffmpeg: ${caps.ffmpeg ? 'ready' : 'unavailable'} | tracks: ${libraryTracks.length}`,
     );

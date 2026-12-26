@@ -17,6 +17,9 @@ export const LIBRARY_PATH = path.join(DOWNLOADS_DIR, 'library.json');
 export const BIN_DIR = path.join(SERVER_DIR, 'bin');
 
 const MAX_DIRECT_BYTES = 200 * 1024 * 1024; // 200 MB
+const TIKWM_API_BASE = 'https://www.tikwm.com';
+const USER_AGENT =
+  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36';
 
 export const AUDIO_EXT_TO_MIME = {
   '.mp3': 'audio/mpeg',
@@ -55,6 +58,13 @@ export const IMAGE_EXT_TO_MIME = {
   '.jpeg': 'image/jpeg',
   '.png': 'image/png',
   '.webp': 'image/webp',
+};
+
+const MIME_TO_IMAGE_EXT = {
+  'image/jpeg': '.jpg',
+  'image/jpg': '.jpg',
+  'image/png': '.png',
+  'image/webp': '.webp',
 };
 
 let cachedCapabilities = null;
@@ -145,8 +155,8 @@ export async function detectCapabilities(forceRefresh = false) {
     ...getCandidateUserYtDlpPaths().map((cmd) => ({ cmd, prefixArgs: [] })),
     { cmd: 'yt-dlp', prefixArgs: [] },
     { cmd: 'py', prefixArgs: ['-m', 'yt_dlp'] },
-    { cmd: 'python', prefixArgs: ['-m', 'yt_dlp'] },
     { cmd: 'python3', prefixArgs: ['-m', 'yt_dlp'] },
+    { cmd: 'python', prefixArgs: ['-m', 'yt_dlp'] },
   ];
 
   for (const candidate of ytCandidates) {
@@ -182,7 +192,7 @@ export async function detectCapabilities(forceRefresh = false) {
   }
 
   if (!ffmpegPath) {
-    for (const pyCmd of ['py', 'python', 'python3']) {
+    for (const pyCmd of ['py', 'python3', 'python']) {
       const probe = await runCommandProbe(pyCmd, [
         '-c',
         'import imageio_ffmpeg; print(imageio_ffmpeg.get_ffmpeg_exe())',
@@ -275,6 +285,12 @@ export function detectSourceType(urlString) {
       host === 'on.soundcloud.com'
     ) {
       return 'soundcloud';
+    }
+    if (
+      host === 'tiktok.com' ||
+      host.endsWith('.tiktok.com')
+    ) {
+      return 'tiktok';
     }
   } catch {
     // ignore
@@ -384,7 +400,7 @@ async function probeRemoteAudioContentType(url) {
       redirect: 'follow',
       signal: controller.signal,
       headers: {
-        'User-Agent': 'STUDIO-Music-Downloader/1.0',
+        'User-Agent': USER_AGENT,
       },
     });
     const contentType = (res.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
@@ -394,6 +410,213 @@ async function probeRemoteAudioContentType(url) {
   } finally {
     clearTimeout(timer);
   }
+}
+
+function resolveTikWmMediaUrl(raw) {
+  if (typeof raw !== 'string' || !raw.trim()) return null;
+  const trimmed = raw.trim();
+  if (/^https?:\/\//i.test(trimmed)) return trimmed;
+  if (trimmed.startsWith('//')) return `https:${trimmed}`;
+  if (trimmed.startsWith('/')) return `${TIKWM_API_BASE}${trimmed}`;
+  return null;
+}
+
+async function downloadCoverImage(coverUrl, id) {
+  if (!coverUrl) return null;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 8000);
+  try {
+    const res = await fetch(coverUrl, {
+      method: 'GET',
+      redirect: 'follow',
+      signal: controller.signal,
+      headers: {
+        'User-Agent': USER_AGENT,
+        Accept: 'image/jpeg,image/webp,image/png,image/*;q=0.8',
+      },
+    });
+    if (!res.ok) return null;
+    const ct = (res.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
+    if (!ct.startsWith('image/')) return null;
+
+    const buf = Buffer.from(await res.arrayBuffer());
+    if (buf.length < 128 || buf.length > 10 * 1024 * 1024) return null;
+
+    const ext = MIME_TO_IMAGE_EXT[ct] || '.jpg';
+    const coverFilename = `${id}${ext}`;
+    await fsp.writeFile(path.join(DOWNLOADS_DIR, coverFilename), buf);
+    return coverFilename;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export async function downloadTikTokWithTikWm({ id, url, onProgress }) {
+  await fsp.mkdir(DOWNLOADS_DIR, { recursive: true });
+  onProgress?.({ status: 'fetching', progress: 8, stage: 'Resolving TikTok audio...' });
+
+  const metaController = new AbortController();
+  const metaTimer = setTimeout(() => metaController.abort(), 12000);
+  let payload;
+  try {
+    const apiUrl = `${TIKWM_API_BASE}/api/?url=${encodeURIComponent(url)}`;
+    const metaRes = await fetch(apiUrl, {
+      method: 'GET',
+      redirect: 'follow',
+      signal: metaController.signal,
+      headers: {
+        'User-Agent': USER_AGENT,
+        Accept: 'application/json',
+      },
+    });
+    if (!metaRes.ok) {
+      throw new Error(`TikWM API returned HTTP ${metaRes.status}`);
+    }
+    payload = await metaRes.json();
+  } finally {
+    clearTimeout(metaTimer);
+  }
+
+  if (!payload || payload.code !== 0 || !payload.data) {
+    throw new Error(payload?.msg || 'TikWM did not return TikTok media data');
+  }
+
+  const data = payload.data;
+  const audioUrl = resolveTikWmMediaUrl(data.music) || resolveTikWmMediaUrl(data.music_info?.play);
+  if (!audioUrl) {
+    throw new Error('TikWM response missing audio stream URL');
+  }
+
+  const coverSourceUrl =
+    resolveTikWmMediaUrl(data.cover) ||
+    resolveTikWmMediaUrl(data.origin_cover) ||
+    resolveTikWmMediaUrl(data.music_info?.cover);
+
+  const rawTitle =
+    (typeof data.title === 'string' && data.title.trim()) ||
+    (typeof data.music_info?.title === 'string' && data.music_info.title.trim()) ||
+    'TikTok Audio';
+  const title = rawTitle.replace(/\s+/g, ' ').trim().slice(0, 140);
+
+  const rawArtist =
+    (typeof data.author?.nickname === 'string' && data.author.nickname.trim()) ||
+    (typeof data.music_info?.author === 'string' && data.music_info.author.trim()) ||
+    (typeof data.author?.unique_id === 'string' && data.author.unique_id.trim()) ||
+    'TikTok';
+  const artist = rawArtist.replace(/\s+/g, ' ').trim().slice(0, 100);
+
+  onProgress?.({
+    status: 'fetching',
+    progress: 22,
+    stage: 'Downloading TikTok MP3...',
+    title,
+    artist,
+    thumbnail: coverSourceUrl || undefined,
+  });
+
+  const audioController = new AbortController();
+  const audioTimer = setTimeout(() => audioController.abort(), 30000);
+  let audioRes;
+  try {
+    audioRes = await fetch(audioUrl, {
+      method: 'GET',
+      redirect: 'follow',
+      signal: audioController.signal,
+      headers: {
+        'User-Agent': USER_AGENT,
+        Accept: 'audio/*,*/*;q=0.8',
+      },
+    });
+  } catch (err) {
+    clearTimeout(audioTimer);
+    throw err;
+  }
+
+  if (!audioRes.ok || !audioRes.body) {
+    clearTimeout(audioTimer);
+    throw new Error(`TikWM audio download failed with HTTP ${audioRes.status}`);
+  }
+
+  const contentType = (audioRes.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
+  if (contentType.startsWith('text/html') || contentType === 'application/json') {
+    clearTimeout(audioTimer);
+    throw new Error(`TikWM audio URL returned ${contentType} instead of audio`);
+  }
+
+  const totalBytes = Number(audioRes.headers.get('content-length') || '0');
+  if (totalBytes > MAX_DIRECT_BYTES) {
+    clearTimeout(audioTimer);
+    throw new Error('TikTok audio file exceeds size limit');
+  }
+
+  const ext = getExtForMimeOrName(contentType || 'audio/mpeg', new URL(audioRes.url || audioUrl).pathname || 'audio.mp3');
+  const filename = `${id}${ext}`;
+  const outPath = path.join(DOWNLOADS_DIR, filename);
+
+  let received = 0;
+  let lastReported = 22;
+  const nodeReadable = Readable.fromWeb(audioRes.body);
+
+  nodeReadable.on('data', (chunk) => {
+    received += chunk.length;
+    if (received > MAX_DIRECT_BYTES) {
+      nodeReadable.destroy(new Error('TikTok audio file exceeds size limit'));
+      return;
+    }
+    if (totalBytes > 0) {
+      const pct = Math.min(86, Math.max(22, Math.round(22 + (received / totalBytes) * 64)));
+      if (pct >= lastReported + 4) {
+        lastReported = pct;
+        onProgress?.({
+          status: 'fetching',
+          progress: pct,
+          stage: `Downloading TikTok MP3 (${Math.round((received / totalBytes) * 100)}%)...`,
+        });
+      }
+    }
+  });
+
+  try {
+    await pipeline(nodeReadable, fs.createWriteStream(outPath));
+  } catch (err) {
+    await fsp.unlink(outPath).catch(() => {});
+    throw err;
+  } finally {
+    clearTimeout(audioTimer);
+  }
+
+  const stat = await fsp.stat(outPath);
+  if (stat.size < 1024) {
+    await fsp.unlink(outPath).catch(() => {});
+    throw new Error('TikWM returned an empty or truncated audio file');
+  }
+
+  onProgress?.({ status: 'converting', progress: 92, stage: 'Saving TikTok artwork & metadata...' });
+
+  const coverFilename = await downloadCoverImage(coverSourceUrl, id);
+  let duration = Number(data.music_info?.duration || data.duration || 0);
+  if (!Number.isFinite(duration) || duration <= 0) {
+    duration = await probeAudioDuration(outPath);
+  } else {
+    duration = Math.round(duration * 10) / 10;
+  }
+
+  return {
+    id,
+    title,
+    artist,
+    sourceUrl: url,
+    sourceType: 'tiktok',
+    filename,
+    coverFilename,
+    mimeType: getMimeTypeForExt(ext),
+    sizeBytes: stat.size,
+    duration,
+    createdAt: new Date().toISOString(),
+    favorite: false,
+  };
 }
 
 export async function downloadDirectAudio({ id, url, onProgress }) {
@@ -406,7 +629,7 @@ export async function downloadDirectAudio({ id, url, onProgress }) {
     redirect: 'follow',
     signal: controller.signal,
     headers: {
-      'User-Agent': 'STUDIO-Music-Downloader/1.0',
+      'User-Agent': USER_AGENT,
       Accept: 'audio/*,*/*;q=0.8',
     },
   });
@@ -514,28 +737,23 @@ async function cleanupPrefixFiles(prefix, keepNames = new Set()) {
   }
 }
 
-export async function downloadWithYtDlp({ id, url, onProgress }) {
-  const caps = await detectCapabilities();
-  if (!caps.ytDlp || !caps.ytDlpRunner) {
-    throw new Error('yt-dlp is not available on this machine. Install yt-dlp to download media platform links.');
-  }
-
-  await fsp.mkdir(DOWNLOADS_DIR, { recursive: true });
-  onProgress?.({ status: 'fetching', progress: 6, stage: 'Resolving media stream with yt-dlp...' });
-
-  const outputTemplate = path.join(DOWNLOADS_DIR, `${id}.%(ext)s`);
+function buildYtDlpArgs({ caps, outputTemplate, url, extractMp3 }) {
   const args = [
     ...caps.ytDlpRunner.prefixArgs,
     '--no-playlist',
+    '--no-update',
+    '--no-mtime',
     '--newline',
     '--progress',
     '--write-info-json',
     '--write-thumbnail',
+    '--js-runtimes',
+    `node:${process.execPath}`,
     '-o',
     outputTemplate,
   ];
 
-  if (caps.ffmpeg && (caps.ffmpegDir || caps.ffmpegPath)) {
+  if (extractMp3 && caps.ffmpeg) {
     if (caps.ffmpegDir) {
       args.push('--ffmpeg-location', caps.ffmpegDir);
     } else if (caps.ffmpegPath && caps.ffmpegPath !== 'ffmpeg') {
@@ -553,16 +771,19 @@ export async function downloadWithYtDlp({ id, url, onProgress }) {
       'jpg',
     );
   } else {
-    args.push('-f', 'bestaudio[ext=m4a]/bestaudio[ext=mp3]/bestaudio');
+    args.push('-f', 'bestaudio[ext=m4a]/bestaudio/best');
   }
 
   args.push('--', url);
+  return args;
+}
 
+function executeYtDlpSpawn({ runner, args, onProgress }) {
   let stderrTail = '';
   let lastProgress = 6;
 
-  await new Promise((resolve, reject) => {
-    const child = spawn(caps.ytDlpRunner.cmd, args, {
+  return new Promise((resolve, reject) => {
+    const child = spawn(runner.cmd, args, {
       shell: false,
       windowsHide: true,
       stdio: ['ignore', 'pipe', 'pipe'],
@@ -651,10 +872,68 @@ export async function downloadWithYtDlp({ id, url, onProgress }) {
         reject(new Error(errorLine || `yt-dlp exited with code ${code}`));
       }
     });
-  }).catch(async (err) => {
-    await cleanupPrefixFiles(id);
-    throw err;
   });
+}
+
+function isUnrecoverableSourceError(message) {
+  return /Video unavailable|Private video|This video is unavailable|Unsupported URL|HTTP Error 404|Sign in to confirm/i.test(
+    String(message || ''),
+  );
+}
+
+export async function downloadWithYtDlp({ id, url, onProgress }) {
+  const caps = await detectCapabilities();
+  if (!caps.ytDlp || !caps.ytDlpRunner) {
+    throw new Error('yt-dlp is not available on this machine. Install yt-dlp to download media platform links.');
+  }
+
+  await fsp.mkdir(DOWNLOADS_DIR, { recursive: true });
+  onProgress?.({ status: 'fetching', progress: 6, stage: 'Resolving media stream with yt-dlp...' });
+
+  const outputTemplate = path.join(DOWNLOADS_DIR, `${id}.%(ext)s`);
+  const primaryArgs = buildYtDlpArgs({
+    caps,
+    outputTemplate,
+    url,
+    extractMp3: caps.ffmpeg,
+  });
+
+  try {
+    await executeYtDlpSpawn({
+      runner: caps.ytDlpRunner,
+      args: primaryArgs,
+      onProgress,
+    });
+  } catch (primaryErr) {
+    await cleanupPrefixFiles(id);
+    if (!caps.ffmpeg || isUnrecoverableSourceError(primaryErr?.message)) {
+      throw primaryErr;
+    }
+
+    onProgress?.({
+      status: 'fetching',
+      progress: 12,
+      stage: 'Retrying with direct best-audio stream...',
+    });
+
+    const fallbackArgs = buildYtDlpArgs({
+      caps,
+      outputTemplate,
+      url,
+      extractMp3: false,
+    });
+
+    try {
+      await executeYtDlpSpawn({
+        runner: caps.ytDlpRunner,
+        args: fallbackArgs,
+        onProgress,
+      });
+    } catch (fallbackErr) {
+      await cleanupPrefixFiles(id);
+      throw fallbackErr;
+    }
+  }
 
   const files = await fsp.readdir(DOWNLOADS_DIR);
   const matching = files.filter((f) => f.startsWith(`${id}.`));
@@ -751,6 +1030,21 @@ export async function downloadAudioFromUrl({ id, url, onProgress }) {
 
   if (isLikelyDirectAudioUrl(parsed)) {
     return downloadDirectAudio({ id, url: safeUrl, onProgress });
+  }
+
+  if (sourceType === 'tiktok') {
+    try {
+      return await downloadTikTokWithTikWm({ id, url: safeUrl, onProgress });
+    } catch (err) {
+      console.warn(`[downloader] TikWM failed (${err?.message || err}), falling back to yt-dlp`);
+      await cleanupPrefixFiles(id);
+      onProgress?.({
+        status: 'fetching',
+        progress: 10,
+        stage: 'Switching to yt-dlp extractor...',
+      });
+      return downloadWithYtDlp({ id, url: safeUrl, onProgress });
+    }
   }
 
   if (sourceType === 'direct') {

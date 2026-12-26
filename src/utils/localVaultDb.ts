@@ -1,8 +1,9 @@
+import type { TrackSourceType } from '../types/studio';
+
 /**
  * Persistent IndexedDB Browser Vault (`studio-local-vault-v1`)
- * Stores user-uploaded MP3/WAV/M4A/OGG blobs and direct audio stream bookmarks
- * right inside the user's phone/desktop browser so tracks survive full reloads
- * on static hosts like GitHub Pages with zero server required.
+ * Stores user-uploaded MP3/WAV/M4A/FLAC/OGG blobs, direct audio streams, and
+ * private browser-persisted cloud downloads so tracks survive reloads & play offline.
  */
 
 export interface StoredLocalTrack {
@@ -13,7 +14,7 @@ export interface StoredLocalTrack {
   bpm: number;
   duration: number;
   coverUrl: string;
-  sourceType: 'upload' | 'direct';
+  sourceType: TrackSourceType;
   sourceUrl?: string;
   sizeBytes?: number;
   favorite: boolean;
@@ -21,6 +22,7 @@ export interface StoredLocalTrack {
   peaks: number[];
   fileBlob?: Blob;
   fileName?: string;
+  mimeType?: string;
 }
 
 const DB_NAME = 'studio-local-vault-v1';
@@ -94,7 +96,7 @@ export async function putLocalVaultTrack(record: StoredLocalTrack): Promise<void
 
 export async function updateLocalVaultTrack(
   id: string,
-  patch: Partial<Pick<StoredLocalTrack, 'favorite' | 'duration' | 'title' | 'artist'>>,
+  patch: Partial<Pick<StoredLocalTrack, 'favorite' | 'duration' | 'title' | 'artist' | 'coverUrl'>>,
 ): Promise<void> {
   const db = await openVaultDb();
   if (!db) return;
@@ -122,6 +124,10 @@ export async function updateLocalVaultTrack(
       resolve();
     }
   });
+}
+
+export async function updateLocalTrackCover(id: string, coverUrl: string): Promise<void> {
+  return updateLocalVaultTrack(id, { coverUrl });
 }
 
 export async function deleteLocalVaultTrack(id: string): Promise<void> {
