@@ -511,9 +511,15 @@ import com.yausername.ffmpeg.FFmpeg;
 import com.yausername.youtubedl_android.YoutubeDL;
 import com.yausername.youtubedl_android.YoutubeDLRequest;
 import com.yausername.youtubedl_android.YoutubeDLResponse;
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.InputStream;
 import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.text.SimpleDateFormat;
 import java.util.Date;
@@ -521,6 +527,7 @@ import java.util.Locale;
 import java.util.TimeZone;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 import kotlin.Unit;
 import kotlin.jvm.functions.Function3;
@@ -530,25 +537,42 @@ import org.json.JSONObject;
 public class NativeDownloaderPlugin extends Plugin {
     private static volatile boolean engineInitialized = false;
     private static final Object INIT_LOCK = new Object();
+    private static final AtomicBoolean BG_UPDATE_STARTED = new AtomicBoolean(false);
+    private static final String USER_AGENT = "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36";
+
     private final ExecutorService executor = Executors.newCachedThreadPool();
 
     private void ensureInitialized(Context ctx) throws Exception {
-        if (engineInitialized) return;
-        synchronized (INIT_LOCK) {
-            if (engineInitialized) return;
-            Context appCtx = ctx.getApplicationContext();
-            YoutubeDL.getInstance().init(appCtx);
-            FFmpeg.getInstance().init(appCtx);
-            engineInitialized = true;
+        if (!engineInitialized) {
+            synchronized (INIT_LOCK) {
+                if (!engineInitialized) {
+                    Context appCtx = ctx.getApplicationContext();
+                    YoutubeDL.getInstance().init(appCtx);
+                    try {
+                        FFmpeg.getInstance().init(appCtx);
+                    } catch (Exception ignored) {
+                        // FFmpeg is optional when falling back to native WebView audio streams
+                    }
+                    engineInitialized = true;
+                }
+            }
+        }
+
+        // Layer C: silent once-per-session background yt-dlp self-update
+        if (BG_UPDATE_STARTED.compareAndSet(false, true)) {
+            final Context appCtx = ctx.getApplicationContext();
+            executor.execute(() -> {
+                try {
+                    YoutubeDL.getInstance().updateYoutubeDL(appCtx, YoutubeDL.UpdateChannel._STABLE);
+                } catch (Exception ignored) {
+                }
+            });
         }
     }
 
     private File getMusicDir() {
-        File base = getContext().getExternalFilesDir(Environment.DIRECTORY_MUSIC);
-        if (base == null) {
-            base = getContext().getFilesDir();
-        }
-        File dir = new File(base, "YourMusic");
+        // Use internal app filesDir for full POSIX access (avoids FUSE / Scoped Storage ffprobe issues)
+        File dir = new File(getContext().getFilesDir(), "YourMusic");
         if (!dir.exists()) {
             dir.mkdirs();
         }
@@ -563,12 +587,63 @@ public class NativeDownloaderPlugin extends Plugin {
         return cleaned.isEmpty() ? ("track_" + System.currentTimeMillis()) : cleaned;
     }
 
+    private boolean isTikTokUrl(String url) {
+        if (url == null) return false;
+        try {
+            String host = new URL(url).getHost();
+            return host != null && host.toLowerCase(Locale.ROOT).contains("tiktok.com");
+        } catch (Exception ignored) {
+            return url.toLowerCase(Locale.ROOT).contains("tiktok.com");
+        }
+    }
+
     private String detectSourceType(String extractorKey, String url) {
         String probe = ((extractorKey != null ? extractorKey : "") + " " + (url != null ? url : "")).toLowerCase(Locale.ROOT);
         if (probe.contains("tiktok")) return "tiktok";
         if (probe.contains("youtube") || probe.contains("youtu.be")) return "youtube";
         if (probe.contains("soundcloud")) return "soundcloud";
         return "direct";
+    }
+
+    private String extractCleanError(String raw) {
+        if (raw == null || raw.trim().isEmpty()) {
+            return "Download failed. Try updating yt-dlp in Settings or check the link.";
+        }
+        String[] lines = raw.split("\\\\r?\\\\n");
+        String best = "";
+        for (int i = lines.length - 1; i >= 0; i--) {
+            String line = lines[i].trim();
+            if (line.isEmpty()) continue;
+            if (line.startsWith("ERROR:")) {
+                best = line.substring(6).trim();
+                break;
+            }
+        }
+        if (best.isEmpty()) {
+            for (int i = lines.length - 1; i >= 0; i--) {
+                String line = lines[i].trim();
+                if (!line.isEmpty() && !line.startsWith("WARNING:")) {
+                    best = line;
+                    break;
+                }
+            }
+        }
+        if (best.isEmpty()) {
+            best = raw.trim();
+        }
+        if (best.length() > 160) {
+            best = best.substring(0, 157) + "...";
+        }
+        return best;
+    }
+
+    private void emitProgress(String jobId, String status, int progress, String stage) {
+        JSObject evt = new JSObject();
+        evt.put("jobId", jobId);
+        evt.put("status", status);
+        evt.put("progress", progress);
+        evt.put("stage", stage);
+        notifyListeners("downloadProgress", evt);
     }
 
     private String readTextFile(File file) {
@@ -583,20 +658,109 @@ public class NativeDownloaderPlugin extends Plugin {
         return null;
     }
 
-    private void exportToPublicMusic(File mp3File, String title, String artist) {
-        if (Build.VERSION.SDK_INT < 29 || mp3File == null || !mp3File.exists()) return;
+    private String httpGetString(String targetUrl) throws Exception {
+        HttpURLConnection conn = null;
         try {
+            URL u = new URL(targetUrl);
+            conn = (HttpURLConnection) u.openConnection();
+            conn.setInstanceFollowRedirects(true);
+            conn.setConnectTimeout(12000);
+            conn.setReadTimeout(12000);
+            conn.setRequestProperty("User-Agent", USER_AGENT);
+            conn.setRequestProperty("Accept", "application/json");
+
+            int code = conn.getResponseCode();
+            if (code < 200 || code >= 300) {
+                throw new Exception("HTTP " + code);
+            }
+
+            try (InputStream is = conn.getInputStream();
+                 ByteArrayOutputStream baos = new ByteArrayOutputStream()) {
+                byte[] buf = new byte[8192];
+                int n;
+                while ((n = is.read(buf)) != -1) {
+                    baos.write(buf, 0, n);
+                }
+                return new String(baos.toByteArray(), StandardCharsets.UTF_8);
+            }
+        } finally {
+            if (conn != null) conn.disconnect();
+        }
+    }
+
+    private String streamUrlToFile(String targetUrl, File outFile, String jobId, boolean emitUpdates) throws Exception {
+        HttpURLConnection conn = null;
+        try {
+            URL u = new URL(targetUrl);
+            conn = (HttpURLConnection) u.openConnection();
+            conn.setInstanceFollowRedirects(true);
+            conn.setConnectTimeout(12000);
+            conn.setReadTimeout(20000);
+            conn.setRequestProperty("User-Agent", USER_AGENT);
+
+            int code = conn.getResponseCode();
+            if (code < 200 || code >= 300) {
+                throw new Exception("HTTP " + code);
+            }
+
+            long total = conn.getContentLengthLong();
+            String contentType = conn.getContentType();
+            long downloaded = 0L;
+            long lastEmit = 0L;
+
+            try (InputStream is = conn.getInputStream();
+                 FileOutputStream fos = new FileOutputStream(outFile)) {
+                byte[] buf = new byte[16384];
+                int n;
+                while ((n = is.read(buf)) != -1) {
+                    fos.write(buf, 0, n);
+                    downloaded += n;
+                    if (emitUpdates) {
+                        long now = System.currentTimeMillis();
+                        if (now - lastEmit >= 200L) {
+                            lastEmit = now;
+                            int pct = total > 0
+                                ? Math.max(18, Math.min(92, 15 + (int) Math.round((downloaded * 77.0) / total)))
+                                : Math.min(85, 25 + (int) (downloaded / 65536L));
+                            emitProgress(jobId, "fetching", pct, "Downloading TikTok audio " + pct + "%...");
+                        }
+                    }
+                }
+                fos.flush();
+            }
+
+            if (downloaded < 1024L) {
+                throw new Exception("Downloaded stream too small");
+            }
+            return contentType != null ? contentType : "";
+        } finally {
+            if (conn != null) conn.disconnect();
+        }
+    }
+
+    private void exportToPublicMusic(File audioFile, String title, String artist, String mimeType) {
+        if (Build.VERSION.SDK_INT < 29 || audioFile == null || !audioFile.exists()) return;
+        try {
+            String ext = ".mp3";
+            String lowerName = audioFile.getName().toLowerCase(Locale.ROOT);
+            if (lowerName.endsWith(".m4a")) ext = ".m4a";
+            else if (lowerName.endsWith(".webm")) ext = ".webm";
+            else if (lowerName.endsWith(".opus")) ext = ".opus";
+            else if (lowerName.endsWith(".ogg")) ext = ".ogg";
+            else if (lowerName.endsWith(".wav")) ext = ".wav";
+            else if (lowerName.endsWith(".mp4")) ext = ".mp4";
+
             String safeName = title.replaceAll("[\\\\\\\\/:*?\\"<>|]", "").trim();
             if (safeName.isEmpty()) safeName = "YOUR_MUSIC_" + System.currentTimeMillis();
-            if (!safeName.toLowerCase(Locale.ROOT).endsWith(".mp3")) {
-                safeName = safeName + ".mp3";
+            if (!safeName.toLowerCase(Locale.ROOT).endsWith(ext)) {
+                safeName = safeName + ext;
             }
 
             ContentValues values = new ContentValues();
             values.put(MediaStore.Audio.Media.DISPLAY_NAME, safeName);
             values.put(MediaStore.Audio.Media.TITLE, title);
             values.put(MediaStore.Audio.Media.ARTIST, artist);
-            values.put(MediaStore.Audio.Media.MIME_TYPE, "audio/mpeg");
+            values.put(MediaStore.Audio.Media.MIME_TYPE, (mimeType != null && !mimeType.isEmpty()) ? mimeType : "audio/mpeg");
             values.put(MediaStore.Audio.Media.RELATIVE_PATH, Environment.DIRECTORY_MUSIC + "/YOUR MUSIC");
             values.put(MediaStore.Audio.Media.IS_MUSIC, 1);
             values.put(MediaStore.Audio.Media.IS_PENDING, 1);
@@ -605,7 +769,7 @@ public class NativeDownloaderPlugin extends Plugin {
             Uri uri = resolver.insert(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, values);
             if (uri == null) return;
 
-            try (FileInputStream in = new FileInputStream(mp3File);
+            try (FileInputStream in = new FileInputStream(audioFile);
                  OutputStream out = resolver.openOutputStream(uri)) {
                 if (out != null) {
                     byte[] buf = new byte[16384];
@@ -621,8 +785,136 @@ public class NativeDownloaderPlugin extends Plugin {
             ready.put(MediaStore.Audio.Media.IS_PENDING, 0);
             resolver.update(uri, ready, null, null);
         } catch (Exception ignored) {
-            // Best-effort export into public Music/YOUR MUSIC folder
         }
+    }
+
+    private JSObject buildTrackResult(
+        String safeId,
+        String title,
+        String artist,
+        String sourceType,
+        String sourceUrl,
+        int duration,
+        File audioFile,
+        String coverPath,
+        String mimeType
+    ) {
+        SimpleDateFormat isoFormat = new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US);
+        isoFormat.setTimeZone(TimeZone.getTimeZone("UTC"));
+
+        JSObject track = new JSObject();
+        track.put("id", safeId);
+        track.put("title", title);
+        track.put("artist", artist);
+        track.put("sourceType", sourceType);
+        track.put("sourceUrl", sourceUrl);
+        track.put("duration", Math.max(1, duration));
+        track.put("sizeBytes", audioFile.length());
+        track.put("path", audioFile.getAbsolutePath());
+        track.put("coverPath", coverPath != null ? coverPath : "");
+        track.put("mimeType", mimeType);
+        track.put("createdAt", isoFormat.format(new Date()));
+
+        JSObject result = new JSObject();
+        result.put("track", track);
+        return result;
+    }
+
+    /**
+     * Layer A: Fast native TikTok audio extraction via TikWM JSON API (zero ffprobe, < 1.5s).
+     * Returns null on any failure so execution falls through cleanly to Layer B (yt-dlp).
+     */
+    private JSObject tryDownloadTikTokDirect(String url, String jobId, String safeId, File musicDir) {
+        try {
+            emitProgress(jobId, "fetching", 15, "Resolving TikTok audio track...");
+            String apiUrl = "https://www.tikwm.com/api/?url=" + URLEncoder.encode(url, "UTF-8");
+            String body = httpGetString(apiUrl);
+            JSONObject root = new JSONObject(body);
+            JSONObject data = root.optJSONObject("data");
+            if (data == null) return null;
+
+            JSONObject musicInfo = data.optJSONObject("music_info");
+            String audioUrl = data.optString("music", "").trim();
+            if (audioUrl.isEmpty() && musicInfo != null) {
+                audioUrl = musicInfo.optString("play", "").trim();
+            }
+            if (audioUrl.isEmpty()) {
+                audioUrl = data.optString("play", "").trim();
+            }
+            if (audioUrl.isEmpty() || !audioUrl.startsWith("http")) {
+                return null;
+            }
+
+            String title = "";
+            if (musicInfo != null) title = musicInfo.optString("title", "").trim();
+            if (title.isEmpty()) title = data.optString("title", "").trim();
+            if (title.isEmpty()) title = "TikTok Audio";
+            if (title.length() > 90) title = title.substring(0, 87) + "...";
+
+            String artist = "";
+            if (musicInfo != null) artist = musicInfo.optString("author", "").trim();
+            if (artist.isEmpty()) {
+                JSONObject authorObj = data.optJSONObject("author");
+                if (authorObj != null) {
+                    artist = authorObj.optString("nickname", "").trim();
+                    if (artist.isEmpty()) artist = authorObj.optString("unique_id", "").trim();
+                }
+            }
+            if (artist.isEmpty()) artist = "TikTok Creator";
+
+            int duration = 0;
+            if (musicInfo != null) duration = musicInfo.optInt("duration", 0);
+            if (duration <= 0) duration = data.optInt("duration", 30);
+
+            String coverUrl = "";
+            if (musicInfo != null) coverUrl = musicInfo.optString("cover", "").trim();
+            if (coverUrl.isEmpty()) coverUrl = data.optString("cover", "").trim();
+
+            File outAudio = new File(musicDir, safeId + ".mp3");
+            String ct = streamUrlToFile(audioUrl, outAudio, jobId, true);
+            String mimeType = (ct != null && ct.toLowerCase(Locale.ROOT).contains("mp4")) ? "audio/mp4" : "audio/mpeg";
+
+            String coverPath = "";
+            if (!coverUrl.isEmpty() && coverUrl.startsWith("http")) {
+                try {
+                    File coverFile = new File(musicDir, safeId + ".jpg");
+                    streamUrlToFile(coverUrl, coverFile, jobId, false);
+                    if (coverFile.exists() && coverFile.length() > 256) {
+                        coverPath = coverFile.getAbsolutePath();
+                    }
+                } catch (Exception ignored) {
+                }
+            }
+
+            emitProgress(jobId, "converting", 96, "Saving TikTok MP3 to Your Vault...");
+            exportToPublicMusic(outAudio, title, artist, mimeType);
+            return buildTrackResult(safeId, title, artist, "tiktok", url, duration, outAudio, coverPath, mimeType);
+        } catch (Exception ignored) {
+            return null;
+        }
+    }
+
+    private File findExtractedAudioFile(File musicDir, String safeId) {
+        String[] exts = new String[] { ".mp3", ".m4a", ".webm", ".opus", ".ogg", ".wav", ".aac", ".mp4" };
+        for (String ext : exts) {
+            File candidate = new File(musicDir, safeId + ext);
+            if (candidate.exists() && candidate.length() > 1024L) {
+                return candidate;
+            }
+        }
+        return null;
+    }
+
+    private String mimeTypeForFile(File file) {
+        String n = file.getName().toLowerCase(Locale.ROOT);
+        if (n.endsWith(".mp3")) return "audio/mpeg";
+        if (n.endsWith(".m4a")) return "audio/mp4";
+        if (n.endsWith(".mp4")) return "video/mp4";
+        if (n.endsWith(".webm")) return "audio/webm";
+        if (n.endsWith(".opus") || n.endsWith(".ogg")) return "audio/ogg";
+        if (n.endsWith(".wav")) return "audio/wav";
+        if (n.endsWith(".aac")) return "audio/aac";
+        return "audio/mpeg";
     }
 
     @PluginMethod
@@ -642,7 +934,7 @@ public class NativeDownloaderPlugin extends Plugin {
                 result.put("ok", false);
                 result.put("ytDlp", false);
                 result.put("ffmpeg", false);
-                result.put("error", ex.getMessage() != null ? ex.getMessage() : "Init failed");
+                result.put("error", extractCleanError(ex.getMessage()));
                 call.resolve(result);
             }
         });
@@ -664,7 +956,7 @@ public class NativeDownloaderPlugin extends Plugin {
                 result.put("version", ver != null ? ver : "latest");
                 call.resolve(result);
             } catch (Exception ex) {
-                call.reject("Failed to update yt-dlp: " + ex.getMessage(), ex);
+                call.reject("Failed to update yt-dlp: " + extractCleanError(ex.getMessage()), ex);
             }
         });
     }
@@ -682,69 +974,109 @@ public class NativeDownloaderPlugin extends Plugin {
 
         executor.execute(() -> {
             try {
-                ensureInitialized(getContext());
                 File musicDir = getMusicDir();
                 String safeId = sanitizeId(jobId);
+
+                // Layer A: Fast native TikTok direct audio extraction (zero ffprobe!)
+                if (isTikTokUrl(url)) {
+                    JSObject tikTokResult = tryDownloadTikTokDirect(url, jobId, safeId, musicDir);
+                    if (tikTokResult != null) {
+                        call.resolve(tikTokResult);
+                        return;
+                    }
+                }
+
+                // Layer B: yt-dlp extraction with automatic ffprobe-free fallback
+                ensureInitialized(getContext());
 
                 String audioQuality = "0";
                 if ("192".equals(quality)) audioQuality = "5";
                 else if ("256".equals(quality)) audioQuality = "2";
 
                 String outTemplate = new File(musicDir, safeId + ".%(ext)s").getAbsolutePath();
-
-                YoutubeDLRequest request = new YoutubeDLRequest(url);
-                request.addOption("--no-playlist");
-                request.addOption("-x");
-                request.addOption("--audio-format", "mp3");
-                request.addOption("--audio-quality", audioQuality);
-                request.addOption("--add-metadata");
-                request.addOption("--write-info-json");
-                request.addOption("--write-thumbnail");
-                request.addOption("--convert-thumbnails", "jpg");
-                request.addOption("--no-mtime");
-                request.addOption("-o", outTemplate);
-
                 final AtomicLong lastEmitMs = new AtomicLong(0L);
 
-                YoutubeDLResponse response = YoutubeDL.getInstance().execute(
-                    request,
-                    safeId,
-                    new Function3<Float, Long, String, Unit>() {
-                        @Override
-                        public Unit invoke(Float progress, Long etaInSeconds, String line) {
-                            long now = System.currentTimeMillis();
-                            String safeLine = line != null ? line : "";
-                            boolean isConverting = safeLine.contains("[ExtractAudio]")
-                                || safeLine.contains("[ffmpeg]")
-                                || safeLine.toLowerCase(Locale.ROOT).contains("destination:") && safeLine.toLowerCase(Locale.ROOT).endsWith(".mp3");
+                Function3<Float, Long, String, Unit> progressCb = new Function3<Float, Long, String, Unit>() {
+                    @Override
+                    public Unit invoke(Float progress, Long etaInSeconds, String line) {
+                        long now = System.currentTimeMillis();
+                        String safeLine = line != null ? line : "";
+                        boolean isConverting = safeLine.contains("[ExtractAudio]") || safeLine.contains("[ffmpeg]");
 
-                            if (!isConverting && now - lastEmitMs.get() < 260L) {
-                                return Unit.INSTANCE;
-                            }
-                            lastEmitMs.set(now);
-
-                            JSObject evt = new JSObject();
-                            evt.put("jobId", jobId);
-                            if (isConverting) {
-                                evt.put("status", "converting");
-                                evt.put("progress", 90);
-                                evt.put("stage", "Converting to 320kbps MP3 on device...");
-                            } else {
-                                float p = progress != null ? progress : -1f;
-                                int pct = p >= 0f ? Math.max(12, Math.min(86, Math.round(p * 0.85f))) : 18;
-                                evt.put("status", "fetching");
-                                evt.put("progress", pct);
-                                evt.put("stage", p >= 0f ? ("Downloading " + Math.round(p) + "%...") : "Fetching audio stream...");
-                            }
-                            notifyListeners("downloadProgress", evt);
+                        if (!isConverting && now - lastEmitMs.get() < 260L) {
                             return Unit.INSTANCE;
                         }
+                        lastEmitMs.set(now);
+
+                        if (isConverting) {
+                            emitProgress(jobId, "converting", 90, "Finalizing audio on device...");
+                        } else {
+                            float p = progress != null ? progress : -1f;
+                            int pct = p >= 0f ? Math.max(12, Math.min(86, Math.round(p * 0.85f))) : 18;
+                            emitProgress(jobId, "fetching", pct, p >= 0f ? ("Downloading " + Math.round(p) + "%...") : "Fetching audio stream...");
+                        }
+                        return Unit.INSTANCE;
                     }
-                );
+                };
+
+                Exception attempt1Error = null;
+                YoutubeDLResponse response = null;
+
+                // Attempt 1: MP3 extraction (clean flags, no unnecessary ffprobe postprocessors)
+                try {
+                    YoutubeDLRequest req1 = new YoutubeDLRequest(url);
+                    req1.addOption("--no-playlist");
+                    req1.addOption("--no-update");
+                    req1.addOption("--no-mtime");
+                    req1.addOption("-x");
+                    req1.addOption("--audio-format", "mp3");
+                    req1.addOption("--audio-quality", audioQuality);
+                    req1.addOption("--write-info-json");
+                    req1.addOption("--write-thumbnail");
+                    req1.addOption("-o", outTemplate);
+                    response = YoutubeDL.getInstance().execute(req1, safeId, progressCb);
+                } catch (Exception ex) {
+                    attempt1Error = ex;
+                }
+
+                // Attempt 2: Automatic ffprobe-free native audio stream fallback (m4a/mp3/webm/opus/mp4)
+                File audioFile = findExtractedAudioFile(musicDir, safeId);
+                if (audioFile == null) {
+                    emitProgress(jobId, "fetching", 35, "Fetching direct native audio stream...");
+                    try {
+                        YoutubeDLRequest req2 = new YoutubeDLRequest(url);
+                        req2.addOption("-f", "bestaudio[ext=m4a]/bestaudio[ext=mp3]/bestaudio[ext=webm]/bestaudio/best[ext=mp4]/best");
+                        req2.addOption("--no-playlist");
+                        req2.addOption("--no-update");
+                        req2.addOption("--no-mtime");
+                        req2.addOption("--write-info-json");
+                        req2.addOption("--write-thumbnail");
+                        req2.addOption("-o", outTemplate);
+                        response = YoutubeDL.getInstance().execute(req2, safeId + "_direct", progressCb);
+                        audioFile = findExtractedAudioFile(musicDir, safeId);
+                    } catch (Exception ex2) {
+                        audioFile = findExtractedAudioFile(musicDir, safeId);
+                        if (audioFile == null) {
+                            String errMsg = extractCleanError(
+                                ex2.getMessage() != null ? ex2.getMessage()
+                                : (attempt1Error != null ? attempt1Error.getMessage() : "")
+                            );
+                            call.reject(errMsg, ex2);
+                            return;
+                        }
+                    }
+                }
+
+                if (audioFile == null) {
+                    String errOut = response != null && response.getErr() != null ? response.getErr()
+                        : (attempt1Error != null ? attempt1Error.getMessage() : "");
+                    call.reject(extractCleanError(errOut));
+                    return;
+                }
 
                 // Parse .info.json metadata if present
                 String title = "Downloaded Track";
-                String artist = "On-Device MP3";
+                String artist = "On-Device Audio";
                 int duration = 180;
                 String extractorKey = "";
 
@@ -773,65 +1105,35 @@ public class NativeDownloaderPlugin extends Plugin {
                     infoFile.delete();
                 }
 
-                // Locate extracted MP3 (or fallback audio extension)
-                File audioFile = new File(musicDir, safeId + ".mp3");
-                String mimeType = "audio/mpeg";
-                if (!audioFile.exists()) {
-                    String[] fallbackExts = new String[] { ".m4a", ".opus", ".ogg", ".wav", ".webm" };
-                    String[] fallbackMimes = new String[] { "audio/mp4", "audio/opus", "audio/ogg", "audio/wav", "audio/webm" };
-                    for (int i = 0; i < fallbackExts.length; i++) {
-                        File candidate = new File(musicDir, safeId + fallbackExts[i]);
-                        if (candidate.exists()) {
-                            audioFile = candidate;
-                            mimeType = fallbackMimes[i];
-                            break;
-                        }
-                    }
-                }
+                String mimeType = mimeTypeForFile(audioFile);
 
-                if (!audioFile.exists()) {
-                    String errOut = response != null && response.getErr() != null ? response.getErr().trim() : "";
-                    call.reject("Could not locate extracted audio file. " + errOut);
-                    return;
-                }
-
-                // Locate cover thumbnail (.jpg / .webp / .png)
+                // Locate cover thumbnail (.jpg / .jpeg / .webp / .png)
                 String coverPath = "";
                 String[] imgExts = new String[] { ".jpg", ".jpeg", ".webp", ".png" };
                 for (String ext : imgExts) {
                     File img = new File(musicDir, safeId + ext);
-                    if (img.exists()) {
+                    if (img.exists() && img.length() > 256L) {
                         coverPath = img.getAbsolutePath();
                         break;
                     }
                 }
 
-                // Best-effort copy into public Music/YOUR MUSIC folder so it appears in phone Files/Music
-                if (audioFile.getName().endsWith(".mp3")) {
-                    exportToPublicMusic(audioFile, title, artist);
-                }
-
-                SimpleDateFormat isoFormat = new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US);
-                isoFormat.setTimeZone(TimeZone.getTimeZone("UTC"));
-
-                JSObject track = new JSObject();
-                track.put("id", safeId);
-                track.put("title", title);
-                track.put("artist", artist);
-                track.put("sourceType", detectSourceType(extractorKey, url));
-                track.put("sourceUrl", url);
-                track.put("duration", duration);
-                track.put("sizeBytes", audioFile.length());
-                track.put("path", audioFile.getAbsolutePath());
-                track.put("coverPath", coverPath);
-                track.put("mimeType", mimeType);
-                track.put("createdAt", isoFormat.format(new Date()));
-
-                JSObject result = new JSObject();
-                result.put("track", track);
-                call.resolve(result);
+                exportToPublicMusic(audioFile, title, artist, mimeType);
+                call.resolve(
+                    buildTrackResult(
+                        safeId,
+                        title,
+                        artist,
+                        detectSourceType(extractorKey, url),
+                        url,
+                        duration,
+                        audioFile,
+                        coverPath,
+                        mimeType
+                    )
+                );
             } catch (Exception ex) {
-                call.reject("On-device download failed: " + ex.getMessage(), ex);
+                call.reject(extractCleanError(ex.getMessage()), ex);
             }
         });
     }
@@ -868,7 +1170,7 @@ public class NativeDownloaderPlugin extends Plugin {
 `;
 
   fs.writeFileSync(pluginPath, pluginJava, 'utf8');
-  console.log('[prepare-android] Generated NativeDownloaderPlugin.java (on-device yt-dlp + ffmpeg 0.18.1)');
+  console.log('[prepare-android] Generated NativeDownloaderPlugin.java (v1.3.1 3-layer TikTok direct + ffprobe-free fallback + silent bg update)');
 }
 
 function patchMediaPlaybackService() {

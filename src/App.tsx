@@ -373,10 +373,10 @@ export default function App() {
         )}
       </AnimatePresence>
 
-      {/* Crisp Floating Toast Notifications (clears mobile bottom dock on < lg) */}
+      {/* Crisp Floating Toast Notifications (clears mobile bottom dock on < lg, never blows up into a giant oval) */}
       <div
         aria-live="polite"
-        className="pointer-events-none fixed right-4 bottom-24 z-[60] flex flex-col items-end gap-2 lg:right-6 lg:bottom-5"
+        className="pointer-events-none fixed right-3 bottom-24 z-[60] flex max-w-[min(420px,calc(100vw-24px))] flex-col items-end gap-2 lg:right-6 lg:bottom-5"
       >
         <AnimatePresence>
           {toasts.map((toast) => (
@@ -386,10 +386,10 @@ export default function App() {
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, y: 8, scale: 0.96 }}
               transition={{ duration: 0.18 }}
-              className="pointer-events-auto flex items-center gap-2.5 rounded-full border border-white/10 bg-[#0E0E0F]/95 px-4 py-2 text-xs font-medium text-white shadow-xl backdrop-blur-md"
+              className="pointer-events-auto flex w-fit max-w-[min(420px,calc(100vw-24px))] items-start gap-2.5 rounded-2xl border border-white/10 bg-[#0E0E0F]/95 px-3.5 py-2.5 text-xs font-medium text-white shadow-xl backdrop-blur-md"
             >
               <span
-                className={`h-2 w-2 rounded-full ${
+                className={`mt-1 h-2 w-2 shrink-0 rounded-full ${
                   toast.type === 'success'
                     ? 'bg-[#8CE058]'
                     : toast.type === 'warning'
@@ -397,11 +397,13 @@ export default function App() {
                       : 'bg-white/70'
                 }`}
               />
-              <span>{toast.text}</span>
+              <span className="min-w-0 flex-1 break-words leading-snug line-clamp-3">
+                {toast.text}
+              </span>
               <button
                 type="button"
                 onClick={() => dismissToast(toast.id)}
-                className="ml-1 text-white/45 transition hover:text-white"
+                className="ml-1 mt-0.5 shrink-0 text-white/45 transition hover:text-white"
                 aria-label="Dismiss notification"
               >
                 <X className="h-3.5 w-3.5" />
