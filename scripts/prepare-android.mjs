@@ -654,7 +654,10 @@ public class NativeDownloaderPlugin extends Plugin {
             try {
                 ensureInitialized(getContext());
                 Context appCtx = getContext().getApplicationContext();
-                YoutubeDL.UpdateStatus status = YoutubeDL.getInstance().updateYoutubeDL(appCtx);
+                YoutubeDL.UpdateStatus status = YoutubeDL.getInstance().updateYoutubeDL(
+                    appCtx,
+                    YoutubeDL.UpdateChannel._STABLE
+                );
                 String ver = YoutubeDL.getInstance().version(appCtx);
                 JSObject result = new JSObject();
                 result.put("status", status != null ? String.valueOf(status) : "ALREADY_UP_TO_DATE");
