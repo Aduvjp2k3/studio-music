@@ -1,4 +1,4 @@
-const CACHE_NAME = 'your-music-v1.2.0';
+const CACHE_NAME = 'your-music-v1.3.0';
 
 self.addEventListener('install', (event) => {
   event.waitUntil(

@@ -5,7 +5,8 @@ import { fileURLToPath } from 'node:url';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const ROOT = path.resolve(__dirname, '..');
-const ANDROID_APP = path.join(ROOT, 'android', 'app');
+const ANDROID_ROOT = path.join(ROOT, 'android');
+const ANDROID_APP = path.join(ANDROID_ROOT, 'app');
 const MAIN_DIR = path.join(ANDROID_APP, 'src', 'main');
 const RES_DIR = path.join(MAIN_DIR, 'res');
 const JAVA_PKG_DIR = path.join(MAIN_DIR, 'java', 'com', 'aduvjp2k3', 'yourmusic');
@@ -68,6 +69,13 @@ function patchAndroidManifest() {
     );
   }
 
+  if (!xml.includes('android:extractNativeLibs')) {
+    xml = xml.replace(
+      /<application\b([^>]*)>/,
+      `<application$1 android:extractNativeLibs="true">`,
+    );
+  }
+
   if (!xml.includes('android:name=".MediaPlaybackService"')) {
     const serviceDecl =
       '\n        <service\n' +
@@ -79,7 +87,7 @@ function patchAndroidManifest() {
 
   fs.writeFileSync(manifestPath, xml, 'utf8');
   console.log(
-    '[prepare-android] Patched AndroidManifest.xml (Audio, ForegroundService mediaPlayback, PostNotifications, WakeLock, MediaPlaybackService)',
+    '[prepare-android] Patched AndroidManifest.xml (Audio, ForegroundService mediaPlayback, extractNativeLibs, MediaPlaybackService)',
   );
 }
 
@@ -140,23 +148,57 @@ function patchLauncherIcons() {
 }
 
 function patchBuildGradle() {
+  const rootGradlePath = path.join(ANDROID_ROOT, 'build.gradle');
+  if (fs.existsSync(rootGradlePath)) {
+    let rootGradle = fs.readFileSync(rootGradlePath, 'utf8');
+    if (!rootGradle.includes('mavenCentral()')) {
+      rootGradle = rootGradle.replace(/repositories\s*\{/g, 'repositories {\n        mavenCentral()');
+      fs.writeFileSync(rootGradlePath, rootGradle, 'utf8');
+    }
+  }
+
   const gradlePath = path.join(ANDROID_APP, 'build.gradle');
   if (!fs.existsSync(gradlePath)) {
-    console.log('[prepare-android] build.gradle not found, skipping version patch');
+    console.log('[prepare-android] build.gradle not found, skipping patch');
     return;
   }
 
   const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
-  const versionName = String(pkg.version || '1.2.0').trim();
+  const versionName = String(pkg.version || '1.3.0').trim();
   const parsedCode = Number(process.env.ANDROID_VERSION_CODE);
-  const versionCode = Number.isFinite(parsedCode) && parsedCode >= 1 ? Math.floor(parsedCode) : 2;
+  const versionCode = Number.isFinite(parsedCode) && parsedCode >= 1 ? Math.floor(parsedCode) : 3;
 
   let gradle = fs.readFileSync(gradlePath, 'utf8');
   gradle = gradle.replace(/versionCode\s+\d+/, `versionCode ${versionCode}`);
   gradle = gradle.replace(/versionName\s+"[^"]*"/, `versionName "${versionName}"`);
+
+  // Add ABI filters inside defaultConfig for compact ARM64 + ARMv7 universal Android APK
+  if (!gradle.includes("abiFilters 'arm64-v8a', 'armeabi-v7a'")) {
+    gradle = gradle.replace(
+      /(versionName\s+"[^"]*")/,
+      `$1\n        ndk {\n            abiFilters 'arm64-v8a', 'armeabi-v7a'\n        }`,
+    );
+  }
+
+  // Required by youtubedl-android on AGP 8+ so Python/yt-dlp/ffmpeg native binaries extract cleanly
+  if (!gradle.includes('useLegacyPackaging = true')) {
+    gradle = gradle.replace(
+      /buildTypes\s*\{/,
+      `packaging {\n        jniLibs {\n            useLegacyPackaging = true\n        }\n    }\n    buildTypes {`,
+    );
+  }
+
+  // Add embedded on-device youtubedl-android (yt-dlp + ffmpeg) dependencies
+  if (!gradle.includes('io.github.junkfood02.youtubedl-android:library:0.18.1')) {
+    gradle = gradle.replace(
+      /dependencies\s*\{/,
+      `dependencies {\n    implementation 'io.github.junkfood02.youtubedl-android:library:0.18.1'\n    implementation 'io.github.junkfood02.youtubedl-android:ffmpeg:0.18.1'`,
+    );
+  }
+
   fs.writeFileSync(gradlePath, gradle, 'utf8');
   console.log(
-    `[prepare-android] Set versionCode ${versionCode} & versionName "${versionName}" in app/build.gradle`,
+    `[prepare-android] Patched app/build.gradle (versionCode ${versionCode}, versionName "${versionName}", abiFilters, useLegacyPackaging, youtubedl-android:0.18.1 + ffmpeg:0.18.1)`,
   );
 }
 
@@ -447,6 +489,385 @@ public class DeviceMusicPlugin extends Plugin {
   console.log('[prepare-android] Generated DeviceMusicPlugin.java');
 }
 
+function patchNativeDownloaderPlugin() {
+  fs.mkdirSync(JAVA_PKG_DIR, { recursive: true });
+  const pluginPath = path.join(JAVA_PKG_DIR, 'NativeDownloaderPlugin.java');
+
+  const pluginJava = `package com.aduvjp2k3.yourmusic;
+
+import android.content.ContentResolver;
+import android.content.ContentValues;
+import android.content.Context;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Environment;
+import android.provider.MediaStore;
+import com.getcapacitor.JSObject;
+import com.getcapacitor.Plugin;
+import com.getcapacitor.PluginCall;
+import com.getcapacitor.PluginMethod;
+import com.getcapacitor.annotation.CapacitorPlugin;
+import com.yausername.ffmpeg.FFmpeg;
+import com.yausername.youtubedl_android.YoutubeDL;
+import com.yausername.youtubedl_android.YoutubeDLRequest;
+import com.yausername.youtubedl_android.YoutubeDLResponse;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
+import java.text.SimpleDateFormat;
+import java.util.Date;
+import java.util.Locale;
+import java.util.TimeZone;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicLong;
+import kotlin.Unit;
+import kotlin.jvm.functions.Function3;
+import org.json.JSONObject;
+
+@CapacitorPlugin(name = "NativeDownloader")
+public class NativeDownloaderPlugin extends Plugin {
+    private static volatile boolean engineInitialized = false;
+    private static final Object INIT_LOCK = new Object();
+    private final ExecutorService executor = Executors.newCachedThreadPool();
+
+    private void ensureInitialized(Context ctx) throws Exception {
+        if (engineInitialized) return;
+        synchronized (INIT_LOCK) {
+            if (engineInitialized) return;
+            Context appCtx = ctx.getApplicationContext();
+            YoutubeDL.getInstance().init(appCtx);
+            FFmpeg.getInstance().init(appCtx);
+            engineInitialized = true;
+        }
+    }
+
+    private File getMusicDir() {
+        File base = getContext().getExternalFilesDir(Environment.DIRECTORY_MUSIC);
+        if (base == null) {
+            base = getContext().getFilesDir();
+        }
+        File dir = new File(base, "YourMusic");
+        if (!dir.exists()) {
+            dir.mkdirs();
+        }
+        return dir;
+    }
+
+    private String sanitizeId(String raw) {
+        if (raw == null || raw.trim().isEmpty()) {
+            return "track_" + System.currentTimeMillis();
+        }
+        String cleaned = raw.replaceAll("[^a-zA-Z0-9_-]", "");
+        return cleaned.isEmpty() ? ("track_" + System.currentTimeMillis()) : cleaned;
+    }
+
+    private String detectSourceType(String extractorKey, String url) {
+        String probe = ((extractorKey != null ? extractorKey : "") + " " + (url != null ? url : "")).toLowerCase(Locale.ROOT);
+        if (probe.contains("tiktok")) return "tiktok";
+        if (probe.contains("youtube") || probe.contains("youtu.be")) return "youtube";
+        if (probe.contains("soundcloud")) return "soundcloud";
+        return "direct";
+    }
+
+    private String readTextFile(File file) {
+        try (FileInputStream fis = new FileInputStream(file)) {
+            byte[] data = new byte[(int) Math.min(file.length(), 2 * 1024 * 1024)];
+            int read = fis.read(data);
+            if (read > 0) {
+                return new String(data, 0, read, StandardCharsets.UTF_8);
+            }
+        } catch (Exception ignored) {
+        }
+        return null;
+    }
+
+    private void exportToPublicMusic(File mp3File, String title, String artist) {
+        if (Build.VERSION.SDK_INT < 29 || mp3File == null || !mp3File.exists()) return;
+        try {
+            String safeName = title.replaceAll("[\\\\\\\\/:*?\\"<>|]", "").trim();
+            if (safeName.isEmpty()) safeName = "YOUR_MUSIC_" + System.currentTimeMillis();
+            if (!safeName.toLowerCase(Locale.ROOT).endsWith(".mp3")) {
+                safeName = safeName + ".mp3";
+            }
+
+            ContentValues values = new ContentValues();
+            values.put(MediaStore.Audio.Media.DISPLAY_NAME, safeName);
+            values.put(MediaStore.Audio.Media.TITLE, title);
+            values.put(MediaStore.Audio.Media.ARTIST, artist);
+            values.put(MediaStore.Audio.Media.MIME_TYPE, "audio/mpeg");
+            values.put(MediaStore.Audio.Media.RELATIVE_PATH, Environment.DIRECTORY_MUSIC + "/YOUR MUSIC");
+            values.put(MediaStore.Audio.Media.IS_MUSIC, 1);
+            values.put(MediaStore.Audio.Media.IS_PENDING, 1);
+
+            ContentResolver resolver = getContext().getContentResolver();
+            Uri uri = resolver.insert(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, values);
+            if (uri == null) return;
+
+            try (FileInputStream in = new FileInputStream(mp3File);
+                 OutputStream out = resolver.openOutputStream(uri)) {
+                if (out != null) {
+                    byte[] buf = new byte[16384];
+                    int len;
+                    while ((len = in.read(buf)) != -1) {
+                        out.write(buf, 0, len);
+                    }
+                    out.flush();
+                }
+            }
+
+            ContentValues ready = new ContentValues();
+            ready.put(MediaStore.Audio.Media.IS_PENDING, 0);
+            resolver.update(uri, ready, null, null);
+        } catch (Exception ignored) {
+            // Best-effort export into public Music/YOUR MUSIC folder
+        }
+    }
+
+    @PluginMethod
+    public void getEngineStatus(PluginCall call) {
+        executor.execute(() -> {
+            try {
+                ensureInitialized(getContext());
+                String ver = YoutubeDL.getInstance().version(getContext().getApplicationContext());
+                JSObject result = new JSObject();
+                result.put("ok", true);
+                result.put("ytDlp", true);
+                result.put("ffmpeg", true);
+                result.put("ytDlpVersion", ver != null ? ver : "embedded");
+                call.resolve(result);
+            } catch (Exception ex) {
+                JSObject result = new JSObject();
+                result.put("ok", false);
+                result.put("ytDlp", false);
+                result.put("ffmpeg", false);
+                result.put("error", ex.getMessage() != null ? ex.getMessage() : "Init failed");
+                call.resolve(result);
+            }
+        });
+    }
+
+    @PluginMethod
+    public void updateExtractor(PluginCall call) {
+        executor.execute(() -> {
+            try {
+                ensureInitialized(getContext());
+                Context appCtx = getContext().getApplicationContext();
+                YoutubeDL.UpdateStatus status = YoutubeDL.getInstance().updateYoutubeDL(appCtx);
+                String ver = YoutubeDL.getInstance().version(appCtx);
+                JSObject result = new JSObject();
+                result.put("status", status != null ? String.valueOf(status) : "ALREADY_UP_TO_DATE");
+                result.put("version", ver != null ? ver : "latest");
+                call.resolve(result);
+            } catch (Exception ex) {
+                call.reject("Failed to update yt-dlp: " + ex.getMessage(), ex);
+            }
+        });
+    }
+
+    @PluginMethod
+    public void downloadAudio(PluginCall call) {
+        String url = call.getString("url");
+        String jobId = call.getString("jobId", "dl_" + System.currentTimeMillis());
+        String quality = call.getString("quality", "320");
+
+        if (url == null || (!url.startsWith("http://") && !url.startsWith("https://"))) {
+            call.reject("Please provide a valid http(s) URL");
+            return;
+        }
+
+        executor.execute(() -> {
+            try {
+                ensureInitialized(getContext());
+                File musicDir = getMusicDir();
+                String safeId = sanitizeId(jobId);
+
+                String audioQuality = "0";
+                if ("192".equals(quality)) audioQuality = "5";
+                else if ("256".equals(quality)) audioQuality = "2";
+
+                String outTemplate = new File(musicDir, safeId + ".%(ext)s").getAbsolutePath();
+
+                YoutubeDLRequest request = new YoutubeDLRequest(url);
+                request.addOption("--no-playlist");
+                request.addOption("-x");
+                request.addOption("--audio-format", "mp3");
+                request.addOption("--audio-quality", audioQuality);
+                request.addOption("--add-metadata");
+                request.addOption("--write-info-json");
+                request.addOption("--write-thumbnail");
+                request.addOption("--convert-thumbnails", "jpg");
+                request.addOption("--no-mtime");
+                request.addOption("-o", outTemplate);
+
+                final AtomicLong lastEmitMs = new AtomicLong(0L);
+
+                YoutubeDLResponse response = YoutubeDL.getInstance().execute(
+                    request,
+                    safeId,
+                    new Function3<Float, Long, String, Unit>() {
+                        @Override
+                        public Unit invoke(Float progress, Long etaInSeconds, String line) {
+                            long now = System.currentTimeMillis();
+                            String safeLine = line != null ? line : "";
+                            boolean isConverting = safeLine.contains("[ExtractAudio]")
+                                || safeLine.contains("[ffmpeg]")
+                                || safeLine.toLowerCase(Locale.ROOT).contains("destination:") && safeLine.toLowerCase(Locale.ROOT).endsWith(".mp3");
+
+                            if (!isConverting && now - lastEmitMs.get() < 260L) {
+                                return Unit.INSTANCE;
+                            }
+                            lastEmitMs.set(now);
+
+                            JSObject evt = new JSObject();
+                            evt.put("jobId", jobId);
+                            if (isConverting) {
+                                evt.put("status", "converting");
+                                evt.put("progress", 90);
+                                evt.put("stage", "Converting to 320kbps MP3 on device...");
+                            } else {
+                                float p = progress != null ? progress : -1f;
+                                int pct = p >= 0f ? Math.max(12, Math.min(86, Math.round(p * 0.85f))) : 18;
+                                evt.put("status", "fetching");
+                                evt.put("progress", pct);
+                                evt.put("stage", p >= 0f ? ("Downloading " + Math.round(p) + "%...") : "Fetching audio stream...");
+                            }
+                            notifyListeners("downloadProgress", evt);
+                            return Unit.INSTANCE;
+                        }
+                    }
+                );
+
+                // Parse .info.json metadata if present
+                String title = "Downloaded Track";
+                String artist = "On-Device MP3";
+                int duration = 180;
+                String extractorKey = "";
+
+                File infoFile = new File(musicDir, safeId + ".info.json");
+                if (infoFile.exists()) {
+                    String jsonText = readTextFile(infoFile);
+                    if (jsonText != null) {
+                        try {
+                            JSONObject info = new JSONObject(jsonText);
+                            String t = info.optString("title", "").trim();
+                            if (!t.isEmpty()) title = t;
+
+                            String a = info.optString("artist", "").trim();
+                            if (a.isEmpty()) a = info.optString("creator", "").trim();
+                            if (a.isEmpty()) a = info.optString("uploader", "").trim();
+                            if (a.isEmpty()) a = info.optString("channel", "").trim();
+                            if (!a.isEmpty()) artist = a;
+
+                            double d = info.optDouble("duration", 180.0);
+                            if (d > 0) duration = (int) Math.round(d);
+
+                            extractorKey = info.optString("extractor_key", "");
+                        } catch (Exception ignored) {
+                        }
+                    }
+                    infoFile.delete();
+                }
+
+                // Locate extracted MP3 (or fallback audio extension)
+                File audioFile = new File(musicDir, safeId + ".mp3");
+                String mimeType = "audio/mpeg";
+                if (!audioFile.exists()) {
+                    String[] fallbackExts = new String[] { ".m4a", ".opus", ".ogg", ".wav", ".webm" };
+                    String[] fallbackMimes = new String[] { "audio/mp4", "audio/opus", "audio/ogg", "audio/wav", "audio/webm" };
+                    for (int i = 0; i < fallbackExts.length; i++) {
+                        File candidate = new File(musicDir, safeId + fallbackExts[i]);
+                        if (candidate.exists()) {
+                            audioFile = candidate;
+                            mimeType = fallbackMimes[i];
+                            break;
+                        }
+                    }
+                }
+
+                if (!audioFile.exists()) {
+                    String errOut = response != null && response.getErr() != null ? response.getErr().trim() : "";
+                    call.reject("Could not locate extracted audio file. " + errOut);
+                    return;
+                }
+
+                // Locate cover thumbnail (.jpg / .webp / .png)
+                String coverPath = "";
+                String[] imgExts = new String[] { ".jpg", ".jpeg", ".webp", ".png" };
+                for (String ext : imgExts) {
+                    File img = new File(musicDir, safeId + ext);
+                    if (img.exists()) {
+                        coverPath = img.getAbsolutePath();
+                        break;
+                    }
+                }
+
+                // Best-effort copy into public Music/YOUR MUSIC folder so it appears in phone Files/Music
+                if (audioFile.getName().endsWith(".mp3")) {
+                    exportToPublicMusic(audioFile, title, artist);
+                }
+
+                SimpleDateFormat isoFormat = new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US);
+                isoFormat.setTimeZone(TimeZone.getTimeZone("UTC"));
+
+                JSObject track = new JSObject();
+                track.put("id", safeId);
+                track.put("title", title);
+                track.put("artist", artist);
+                track.put("sourceType", detectSourceType(extractorKey, url));
+                track.put("sourceUrl", url);
+                track.put("duration", duration);
+                track.put("sizeBytes", audioFile.length());
+                track.put("path", audioFile.getAbsolutePath());
+                track.put("coverPath", coverPath);
+                track.put("mimeType", mimeType);
+                track.put("createdAt", isoFormat.format(new Date()));
+
+                JSObject result = new JSObject();
+                result.put("track", track);
+                call.resolve(result);
+            } catch (Exception ex) {
+                call.reject("On-device download failed: " + ex.getMessage(), ex);
+            }
+        });
+    }
+
+    @PluginMethod
+    public void deleteDownloadedFile(PluginCall call) {
+        String id = call.getString("id");
+        String safeId = sanitizeId(id);
+        executor.execute(() -> {
+            try {
+                File musicDir = getMusicDir();
+                File[] files = musicDir.listFiles();
+                if (files != null) {
+                    for (File f : files) {
+                        if (f.getName().startsWith(safeId + ".")) {
+                            f.delete();
+                        }
+                    }
+                }
+            } catch (Exception ignored) {
+            }
+            JSObject result = new JSObject();
+            result.put("ok", true);
+            call.resolve(result);
+        });
+    }
+
+    @Override
+    protected void handleOnDestroy() {
+        executor.shutdownNow();
+        super.handleOnDestroy();
+    }
+}
+`;
+
+  fs.writeFileSync(pluginPath, pluginJava, 'utf8');
+  console.log('[prepare-android] Generated NativeDownloaderPlugin.java (on-device yt-dlp + ffmpeg 0.18.1)');
+}
+
 function patchMediaPlaybackService() {
   fs.mkdirSync(JAVA_PKG_DIR, { recursive: true });
   const servicePath = path.join(JAVA_PKG_DIR, 'MediaPlaybackService.java');
@@ -553,7 +974,6 @@ public class MediaPlaybackService extends Service {
                 wakeLock.setReferenceCounted(false);
             }
         } catch (Exception ignored) {
-            // WakeLock is optional
         }
     }
 
@@ -775,7 +1195,7 @@ public class MediaPlaybackService extends Service {
 `;
 
   fs.writeFileSync(servicePath, serviceJava, 'utf8');
-  console.log('[prepare-android] Generated MediaPlaybackService.java (ForegroundService + MediaSession + MediaStyle)');
+  console.log('[prepare-android] Generated MediaPlaybackService.java');
 }
 
 function patchNativeMediaSessionPlugin() {
@@ -786,13 +1206,8 @@ function patchNativeMediaSessionPlugin() {
 
 import android.Manifest;
 import android.content.Intent;
-import android.graphics.Color;
 import android.os.Build;
-import android.view.View;
-import android.view.Window;
 import androidx.core.content.ContextCompat;
-import androidx.core.view.WindowCompat;
-import androidx.core.view.WindowInsetsControllerCompat;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.PermissionState;
 import com.getcapacitor.Plugin;
@@ -895,24 +1310,9 @@ public class NativeMediaSessionPlugin extends Plugin {
     public void setStatusBarTheme(PluginCall call) {
         String theme = call.getString("theme", "light");
         boolean isBlack = "black".equalsIgnoreCase(theme);
-        if (getActivity() != null) {
-            getActivity().runOnUiThread(() -> {
-                try {
-                    Window window = getActivity().getWindow();
-                    int bgColor = Color.parseColor(isBlack ? "#060608" : "#F7F7F8");
-                    window.setStatusBarColor(bgColor);
-                    View content = getActivity().findViewById(android.R.id.content);
-                    if (content != null) {
-                        content.setBackgroundColor(bgColor);
-                    }
-                    WindowInsetsControllerCompat controller =
-                        WindowCompat.getInsetsController(window, window.getDecorView());
-                    if (controller != null) {
-                        controller.setAppearanceLightStatusBars(!isBlack);
-                    }
-                } catch (Exception ignored) {
-                }
-            });
+        MainActivity.setBlackThemeActive(isBlack);
+        if (getActivity() instanceof MainActivity) {
+            getActivity().runOnUiThread(() -> ((MainActivity) getActivity()).applySystemBarAppearance());
         }
         call.resolve();
     }
@@ -932,6 +1332,7 @@ function patchMainActivityInsets() {
 import android.graphics.Color;
 import android.os.Bundle;
 import android.view.View;
+import android.view.Window;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowCompat;
@@ -940,19 +1341,45 @@ import androidx.core.view.WindowInsetsControllerCompat;
 import com.getcapacitor.BridgeActivity;
 
 public class MainActivity extends BridgeActivity {
+    private static volatile boolean blackThemeActive = false;
+
+    public static void setBlackThemeActive(boolean isBlack) {
+        blackThemeActive = isBlack;
+    }
+
+    public void applySystemBarAppearance() {
+        try {
+            Window window = getWindow();
+            int bgColor = Color.parseColor(blackThemeActive ? "#060608" : "#F7F7F8");
+            window.setStatusBarColor(bgColor);
+            window.setNavigationBarColor(Color.parseColor("#0D0D0E"));
+
+            View content = findViewById(android.R.id.content);
+            if (content != null) {
+                content.setBackgroundColor(bgColor);
+            }
+
+            View decor = window.getDecorView();
+            WindowInsetsControllerCompat controller = WindowCompat.getInsetsController(window, decor);
+            if (controller != null) {
+                controller.setAppearanceLightStatusBars(!blackThemeActive);
+                controller.setAppearanceLightNavigationBars(false);
+            }
+        } catch (Exception ignored) {
+        }
+    }
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         registerPlugin(DeviceMusicPlugin.class);
         registerPlugin(NativeMediaSessionPlugin.class);
+        registerPlugin(NativeDownloaderPlugin.class);
         super.onCreate(savedInstanceState);
 
         WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
-        getWindow().setStatusBarColor(Color.parseColor("#F7F7F8"));
-        getWindow().setNavigationBarColor(Color.parseColor("#0D0D0E"));
 
         View content = findViewById(android.R.id.content);
         if (content != null) {
-            content.setBackgroundColor(Color.parseColor("#F7F7F8"));
             ViewCompat.setOnApplyWindowInsetsListener(content, (view, windowInsets) -> {
                 Insets bars = windowInsets.getInsets(
                     WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout()
@@ -963,12 +1390,14 @@ public class MainActivity extends BridgeActivity {
             ViewCompat.requestApplyInsets(content);
         }
 
-        WindowInsetsControllerCompat controller =
-            WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView());
-        if (controller != null) {
-            controller.setAppearanceLightStatusBars(true);
-            controller.setAppearanceLightNavigationBars(false);
-        }
+        applySystemBarAppearance();
+        getWindow().getDecorView().post(this::applySystemBarAppearance);
+    }
+
+    @Override
+    public void onResume() {
+        super.onResume();
+        applySystemBarAppearance();
     }
 
     @Override
@@ -984,7 +1413,7 @@ public class MainActivity extends BridgeActivity {
 
   fs.writeFileSync(activityPath, javaSource, 'utf8');
   console.log(
-    '[prepare-android] Patched MainActivity.java (DeviceMusicPlugin + NativeMediaSessionPlugin + background audio WebView keep-alive + WindowInsets)',
+    '[prepare-android] Patched MainActivity.java (DeviceMusicPlugin + NativeMediaSessionPlugin + NativeDownloaderPlugin + post/onResume status bar appearance + WindowInsets)',
   );
 }
 
@@ -992,6 +1421,7 @@ patchAndroidManifest();
 patchLauncherIcons();
 patchBuildGradle();
 patchDeviceMusicPlugin();
+patchNativeDownloaderPlugin();
 patchMediaPlaybackService();
 patchNativeMediaSessionPlugin();
 patchMainActivityInsets();

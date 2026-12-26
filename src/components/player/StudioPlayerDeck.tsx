@@ -30,6 +30,7 @@ import { HardwareFxRack } from './HardwareFxRack';
 const SOURCE_BADGE: Record<TrackSourceType, { label: string; accent: string }> = {
   demo: { label: 'YOUR MUSIC', accent: 'border-[#FF5D0A]/35 bg-[#FF5D0A]/14 text-[#FF8C42]' },
   youtube: { label: 'YT MP3', accent: 'border-red-500/35 bg-red-500/15 text-red-300' },
+  tiktok: { label: 'TIKTOK MP3', accent: 'border-pink-400/40 bg-pink-500/16 text-pink-300' },
   soundcloud: { label: 'SC MP3', accent: 'border-orange-400/40 bg-orange-500/15 text-orange-300' },
   direct: { label: 'DIRECT MP3', accent: 'border-emerald-400/35 bg-emerald-500/15 text-emerald-300' },
   upload: { label: 'LOCAL AUDIO', accent: 'border-sky-400/35 bg-sky-500/15 text-sky-300' },

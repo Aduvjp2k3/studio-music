@@ -125,12 +125,14 @@ export const ClipboardDownloaderCard: React.FC = () => {
     }
     if (backendHealth.ok && backendHealth.capabilities.ytDlp) {
       return {
-        label: 'yt-dlp Ready',
+        label: backendHealth.isOnDeviceNative ? 'On-Device yt-dlp Ready' : 'yt-dlp Ready',
         dotClass: isBlack ? 'bg-emerald-400' : 'bg-[#357A19]',
         pillClass: isBlack
           ? 'bg-emerald-500/15 text-emerald-300 border-emerald-400/25'
           : 'bg-[#E4F8D2] text-[#2F6D15] border-[#357A19]/15',
-        title: `yt-dlp ${backendHealth.ytDlpVersion ?? 'installed'} · ${
+        title: `${backendHealth.isOnDeviceNative ? 'Built-in on-device ' : ''}yt-dlp ${
+          backendHealth.ytDlpVersion ?? 'installed'
+        } · ${
           backendHealth.capabilities.ffmpeg ? '320kbps MP3 via ffmpeg' : 'Audio stream ready'
         } (click to refresh)`,
       };
@@ -236,7 +238,7 @@ export const ClipboardDownloaderCard: React.FC = () => {
             spellCheck={false}
             value={urlInput}
             onChange={(e) => setUrlInput(e.target.value)}
-            placeholder="Paste YouTube, SoundCloud, or .mp3 URL..."
+            placeholder="Paste YouTube, TikTok, SoundCloud, or .mp3 URL..."
             aria-label="Audio or media URL to download as MP3"
             className="w-full min-w-0 bg-transparent text-[16px] text-white placeholder-white/40 outline-none sm:text-[12px]"
           />

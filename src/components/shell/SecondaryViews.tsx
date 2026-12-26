@@ -47,6 +47,7 @@ function formatBytes(bytes?: number): string {
 
 const SOURCE_BADGE: Record<StudioTrack['sourceType'], { label: string; style: string }> = {
   youtube: { label: 'YT MP3', style: 'bg-[#FFF0E8] text-[#FF5D0A]' },
+  tiktok: { label: 'TIKTOK MP3', style: 'bg-[#FFE8F0] text-[#E11D48]' },
   soundcloud: { label: 'SC MP3', style: 'bg-[#FFF0E8] text-[#E84900]' },
   direct: { label: 'DIRECT', style: 'bg-[#EEF2FF] text-[#3B5BDB]' },
   upload: { label: 'LOCAL', style: 'bg-[#DDF7C8] text-[#357A19]' },
@@ -429,6 +430,8 @@ const DownloaderView: React.FC = () => {
     uploadLocalFiles,
     backendHealth,
     refreshBackend,
+    isUpdatingExtractor,
+    updateNativeExtractor,
     selectTrack,
     setActiveTab,
     pushToast,
@@ -495,7 +498,8 @@ const DownloaderView: React.FC = () => {
               Clipboard MP3 Downloader
             </h2>
             <p className="text-xs text-[#76767E]">
-              Paste YouTube, SoundCloud, Bandcamp, or direct .mp3 links — extracted at 320kbps MP3
+              Paste YouTube, YouTube Shorts, TikTok, SoundCloud, or direct .mp3 links — extracted at
+              320kbps MP3
             </p>
           </div>
         </div>
@@ -542,9 +546,9 @@ const DownloaderView: React.FC = () => {
               value={batchText}
               onChange={(e) => setBatchText(e.target.value)}
               placeholder={
-                'https://www.youtube.com/watch?v=...\nhttps://soundcloud.com/...\nhttps://example.com/track.mp3'
+                'https://www.youtube.com/watch?v=...\nhttps://youtube.com/shorts/...\nhttps://www.tiktok.com/@artist/video/...\nhttps://soundcloud.com/...'
               }
-              className="w-full rounded-2xl border border-black/10 bg-[#F9F9FA] p-3.5 font-mono text-xs text-[#111112] outline-none transition focus:border-[#FF5D0A] focus:bg-white"
+              className="w-full rounded-2xl border border-black/10 bg-[#F7F7F8] p-3.5 font-mono text-xs text-[#111112] outline-none transition focus:border-[#FF5D0A]"
             />
 
             <div className="mt-3 flex items-center justify-between gap-3">
@@ -597,27 +601,52 @@ const DownloaderView: React.FC = () => {
         <div className="flex flex-col gap-4">
           {/* Dark Hardware Engine Diagnostics Card */}
           <div className="rounded-[24px] bg-[#0D0D0E] p-5 text-white shadow-[0_14px_34px_rgba(0,0,0,0.18)]">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-start justify-between gap-2">
               <div>
                 <h3 className="font-display text-[15px] font-bold text-white">
-                  Local MP3 Engine Diagnostics
+                  {backendHealth.isOnDeviceNative
+                    ? 'On-Device MP3 Engine · Built-in yt-dlp + ffmpeg'
+                    : 'Local MP3 Engine Diagnostics'}
                 </h3>
-                <p className="text-[11px] text-white/50">127.0.0.1:3001 · /api proxy</p>
+                <p className="text-[11px] text-white/50">
+                  {backendHealth.isOnDeviceNative
+                    ? 'Standalone Android extraction · Zero PC required'
+                    : '127.0.0.1:3001 · /api proxy'}
+                </p>
               </div>
-              <span
-                className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-semibold ${
-                  backendHealth.ok
-                    ? 'bg-[#DDF7C8]/15 text-[#9BE868]'
-                    : 'bg-[#FDE2DD]/15 text-[#FF7B6B]'
-                }`}
-              >
+              <div className="flex items-center gap-2">
+                {backendHealth.isOnDeviceNative && (
+                  <button
+                    type="button"
+                    disabled={isUpdatingExtractor}
+                    onClick={() => void updateNativeExtractor()}
+                    className="inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-full bg-white/10 px-3 text-[11px] font-semibold text-white transition hover:bg-[#FF5D0A] disabled:opacity-60"
+                  >
+                    <RefreshCw
+                      className={`h-3 w-3 ${isUpdatingExtractor ? 'animate-spin' : ''}`}
+                    />
+                    <span>{isUpdatingExtractor ? 'Updating...' : 'Update yt-dlp'}</span>
+                  </button>
+                )}
                 <span
-                  className={`h-2 w-2 rounded-full ${
-                    backendHealth.ok ? 'bg-[#9BE868]' : 'bg-[#FF7B6B]'
+                  className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-semibold ${
+                    backendHealth.ok
+                      ? 'bg-[#DDF7C8]/15 text-[#9BE868]'
+                      : 'bg-[#FFF0E8]/15 text-[#FF9966]'
                   }`}
-                />
-                {backendHealth.ok ? 'Online' : 'Offline'}
-              </span>
+                >
+                  <span
+                    className={`h-2 w-2 rounded-full ${
+                      backendHealth.ok ? 'bg-[#9BE868]' : 'bg-[#FF9966]'
+                    }`}
+                  />
+                  {backendHealth.isOnDeviceNative
+                    ? 'On-Device Ready'
+                    : backendHealth.ok
+                      ? 'Online'
+                      : 'Browser Vault'}
+                </span>
+              </div>
             </div>
 
             <div className="mt-4 grid grid-cols-2 gap-2.5">
@@ -1218,6 +1247,8 @@ const SettingsView: React.FC = () => {
     setVisualizerMode,
     backendHealth,
     refreshBackend,
+    isUpdatingExtractor,
+    updateNativeExtractor,
     appVersion,
     updateInfo,
     checkForUpdates,
@@ -1572,7 +1603,11 @@ const SettingsView: React.FC = () => {
                       : 'bg-[#FFF0E8] text-[#FF5D0A]'
                   }`}
                 >
-                  {backendHealth.ok ? 'Backend Connected' : 'Static PWA Mode'}
+                  {backendHealth.isOnDeviceNative
+                    ? 'On-Device Ready'
+                    : backendHealth.ok
+                      ? 'Backend Connected'
+                      : 'Static PWA Mode'}
                 </span>
               </div>
               <p className="mt-1 text-[11.5px] leading-relaxed text-[#76767E]">
@@ -1608,38 +1643,57 @@ const SettingsView: React.FC = () => {
           </div>
 
           {/* Compact Hardware Engine Strip */}
-          <div className="flex items-center justify-between gap-3 rounded-2xl bg-[#0D0D0E] px-4 py-3.5 text-white">
-            <div className="min-w-0">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-[#0D0D0E] px-4 py-3.5 text-white">
+            <div className="min-w-0 flex-1">
               <div className="flex items-center gap-2 text-xs font-semibold">
                 <span
-                  className={`h-2 w-2 rounded-full ${
+                  className={`h-2 w-2 shrink-0 rounded-full ${
                     backendHealth.ok ? 'bg-[#9BE868]' : 'bg-[#FF8A4C]'
                   }`}
                 />
-                <span>
-                  {backendHealth.ok
-                    ? 'Companion MP3 Engine Online'
-                    : 'Browser Vault PWA Mode Active'}
+                <span className="truncate">
+                  {backendHealth.isOnDeviceNative
+                    ? 'On-Device MP3 Engine · Built-in yt-dlp + ffmpeg'
+                    : backendHealth.ok
+                      ? 'Companion MP3 Engine Online'
+                      : 'Browser Vault PWA Mode Active'}
                 </span>
               </div>
               <div className="mt-0.5 truncate text-[11px] text-white/55">
-                {backendHealth.ok
-                  ? `yt-dlp ${backendHealth.ytDlpVersion ?? 'ready'} · ffmpeg ${
-                      backendHealth.capabilities.ffmpeg ? '320k MP3' : 'off'
-                    } · ${backendHealth.trackCount ?? 0} saved tracks`
-                  : 'Local MP3/WAV uploads & direct .mp3 URLs ready · Optional server for YT/SC'}
+                {backendHealth.isOnDeviceNative
+                  ? `On-Device Ready · yt-dlp ${backendHealth.ytDlpVersion ?? 'built-in'} · YouTube, Shorts & TikTok MP3`
+                  : backendHealth.ok
+                    ? `yt-dlp ${backendHealth.ytDlpVersion ?? 'ready'} · ffmpeg ${
+                        backendHealth.capabilities.ffmpeg ? '320k MP3' : 'off'
+                      } · ${backendHealth.trackCount ?? 0} saved tracks`
+                    : 'Local MP3/WAV uploads & direct .mp3 URLs ready · Optional server for YT/SC'}
               </div>
             </div>
-            <button
-              type="button"
-              onClick={() => void refreshBackend()}
-              className="inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-full bg-white/10 px-3 text-[11px] font-semibold text-white transition hover:bg-white/20"
-            >
-              <RefreshCw
-                className={`h-3 w-3 ${backendHealth.checking ? 'animate-spin' : ''}`}
-              />
-              <span>Check</span>
-            </button>
+            <div className="flex shrink-0 items-center gap-2">
+              {backendHealth.isOnDeviceNative && (
+                <button
+                  type="button"
+                  disabled={isUpdatingExtractor}
+                  onClick={() => void updateNativeExtractor()}
+                  className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-full bg-[#FF5D0A] px-3 text-[11px] font-semibold text-white transition hover:bg-[#FF6A1A] disabled:opacity-60"
+                >
+                  <RefreshCw
+                    className={`h-3 w-3 ${isUpdatingExtractor ? 'animate-spin' : ''}`}
+                  />
+                  <span>{isUpdatingExtractor ? 'Updating...' : 'Update yt-dlp'}</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => void refreshBackend()}
+                className="inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-full bg-white/10 px-3 text-[11px] font-semibold text-white transition hover:bg-white/20"
+              >
+                <RefreshCw
+                  className={`h-3 w-3 ${backendHealth.checking ? 'animate-spin' : ''}`}
+                />
+                <span>Check</span>
+              </button>
+            </div>
           </div>
         </div>
       </div>

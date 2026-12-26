@@ -57,9 +57,53 @@ import {
   subscribeNativeMediaActions,
   updateNativeMediaState,
 } from '../utils/nativeMediaSession';
+import {
+  deleteNativeDownloadedFile,
+  downloadNativeAudio,
+  getNativeEngineStatus,
+  subscribeNativeDownloadProgress,
+  updateNativeYtDlp,
+} from '../utils/nativeDownloader';
 
 const SETTINGS_STORAGE_KEY = 'studio.settings.v1';
 const DEVICE_TRACKS_STORAGE_KEY = 'studio.deviceTracks.v1';
+const NATIVE_DOWNLOADS_STORAGE_KEY = 'studio.nativeDownloads.v1';
+
+function loadStoredNativeDownloads(): StudioTrack[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = window.localStorage.getItem(NATIVE_DOWNLOADS_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter((t): t is StudioTrack => Boolean(t && typeof t.id === 'string'))
+      .map((t) => ({
+        ...t,
+        coverUrl: t.coverUrl ? t.coverUrl.replace(/^\/assets\//, './assets/') : DEFAULT_COVER_URL,
+        peaks:
+          Array.isArray(t.peaks) && t.peaks.length > 0
+            ? t.peaks
+            : generateWaveformPeaks(t.id || t.title, 72),
+      }));
+  } catch {
+    return [];
+  }
+}
+
+function saveStoredNativeDownloads(allTracks: StudioTrack[], ids: Set<string>): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const nativeOnly = allTracks.filter((t) => ids.has(t.id));
+    if (nativeOnly.length === 0) {
+      window.localStorage.removeItem(NATIVE_DOWNLOADS_STORAGE_KEY);
+    } else {
+      window.localStorage.setItem(NATIVE_DOWNLOADS_STORAGE_KEY, JSON.stringify(nativeOnly));
+    }
+  } catch {
+    // Ignore storage write errors
+  }
+}
 
 function loadStoredDeviceTracks(): StudioTrack[] {
   if (typeof window === 'undefined') return [];
@@ -222,6 +266,8 @@ export interface StudioContextValue {
   pasteFromClipboard: () => Promise<void>;
   backendHealth: BackendHealth;
   refreshBackend: (baseOverride?: string) => Promise<BackendHealth>;
+  isUpdatingExtractor: boolean;
+  updateNativeExtractor: () => Promise<void>;
 
   // Mobile PWA Install Support
   canInstallPwa: boolean;
@@ -385,22 +431,38 @@ function hydrateStoredLocalTrack(rec: StoredLocalTrack): StudioTrack {
 }
 
 export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  // IndexedDB track IDs & Scoped Storage fallback tracking
+  // IndexedDB track IDs, native on-device download IDs & Scoped Storage fallback tracking
   const localVaultIdsRef = useRef<Set<string>>(new Set());
+  const nativeDownloadIdsRef = useRef<Set<string>>(
+    new Set(loadStoredNativeDownloads().map((t) => t.id)),
+  );
   const resolvedDeviceBlobsRef = useRef<Set<string>>(new Set());
 
   // Navigation
   const [activeTab, setActiveTab] = useState<NavTab>('deck');
 
-  // Vault tracks — starts 100% clean (plus any persisted scanned device tracks)
-  const [tracks, setTracks] = useState<StudioTrack[]>(() => loadStoredDeviceTracks());
+  // Vault tracks — starts 100% clean (plus any persisted on-device downloads / scanned device tracks)
+  const [tracks, setTracks] = useState<StudioTrack[]>(() => {
+    const nativeDls = loadStoredNativeDownloads();
+    const deviceTracks = loadStoredDeviceTracks();
+    const seen = new Set<string>();
+    const combined: StudioTrack[] = [];
+    for (const t of [...nativeDls, ...deviceTracks]) {
+      if (!seen.has(t.id)) {
+        seen.add(t.id);
+        combined.push(t);
+      }
+    }
+    return combined;
+  });
   const [currentTrackId, setCurrentTrackId] = useState<string | null>(() => {
-    const stored = loadStoredDeviceTracks();
-    return stored[0]?.id ?? null;
+    const first = loadStoredNativeDownloads()[0] ?? loadStoredDeviceTracks()[0];
+    return first?.id ?? null;
   });
   const [vaultSearch, setVaultSearch] = useState('');
   const [vaultFilter, setVaultFilter] = useState<VaultFilter>('All');
   const [isScanningDevice, setIsScanningDevice] = useState(false);
+  const [isUpdatingExtractor, setIsUpdatingExtractor] = useState(false);
 
   // Global Track Right-Click / Touch Context Menu
   const [trackContextMenu, setTrackContextMenu] = useState<TrackContextMenuState | null>(null);
@@ -973,10 +1035,51 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     return () => cleanup();
   }, [playNext, playPrev]);
 
-  // Fetch backend health & persisted MP3 tracks (respects settings.apiBaseUrl)
+  // Subscribe to live on-device Android yt-dlp download progress events
+  useEffect(() => {
+    let unsub = () => {};
+    void subscribeNativeDownloadProgress((evt) => {
+      setDownloadJobs((prev) =>
+        prev.map((j) =>
+          j.id === evt.jobId
+            ? {
+                ...j,
+                status: evt.status,
+                progress: Math.max(j.progress, Math.min(98, evt.progress)),
+                stage: evt.stage || j.stage,
+              }
+            : j,
+        ),
+      );
+    }).then((fn) => {
+      unsub = fn;
+    });
+    return () => unsub();
+  }, []);
+
+  // Fetch backend health & persisted MP3 tracks (uses on-device yt-dlp on Android APK when apiBaseUrl is blank)
   const refreshBackend = useCallback(async (baseOverride?: string): Promise<BackendHealth> => {
     const apiBase =
       typeof baseOverride === 'string' ? baseOverride : settingsRef.current.apiBaseUrl;
+    const normalizedBase = normalizeApiBase(apiBase);
+
+    if (isNativeAndroid() && !normalizedBase) {
+      const nativeStatus = await getNativeEngineStatus();
+      const nativeHealth: BackendHealth = {
+        ok: nativeStatus.ok,
+        checking: false,
+        capabilities: {
+          ytDlp: nativeStatus.ytDlp,
+          ffmpeg: nativeStatus.ffmpeg,
+          directAudio: true,
+        },
+        ytDlpVersion: nativeStatus.ytDlpVersion ?? 'on-device',
+        trackCount: nativeDownloadIdsRef.current.size,
+        isOnDeviceNative: true,
+      };
+      setBackendHealth(nativeHealth);
+      return nativeHealth;
+    }
 
     try {
       const [healthRes, tracksRes] = await Promise.all([
@@ -1006,6 +1109,7 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         },
         ytDlpVersion: healthJson.ytDlpVersion ?? null,
         trackCount: healthJson.trackCount ?? 0,
+        isOnDeviceNative: false,
       };
       setBackendHealth(nextHealth);
 
@@ -1018,6 +1122,7 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           const browserAndDeviceVault = prev.filter(
             (t) =>
               t.sourceType === 'device' ||
+              nativeDownloadIdsRef.current.has(t.id) ||
               localVaultIdsRef.current.has(t.id) ||
               (t.sourceType === 'upload' && t.audioUrl?.startsWith('blob:')),
           );
@@ -1046,27 +1151,147 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         capabilities: { ytDlp: false, ffmpeg: false, directAudio: true },
         ytDlpVersion: null,
         trackCount: 0,
+        isOnDeviceNative: false,
       };
       setBackendHealth(offlineHealth);
       return offlineHealth;
     }
   }, []);
 
+  const updateNativeExtractor = useCallback(async () => {
+    if (isUpdatingExtractor) return;
+    if (!isNativeAndroid()) {
+      pushToast('On-device yt-dlp updates run inside the Android APK.', 'info');
+      return;
+    }
+    setIsUpdatingExtractor(true);
+    pushToast('Updating on-device yt-dlp extractor...', 'info');
+    try {
+      const res = await updateNativeYtDlp();
+      setBackendHealth((prev) => ({
+        ...prev,
+        ok: true,
+        isOnDeviceNative: true,
+        ytDlpVersion: res.version || prev.ytDlpVersion,
+      }));
+      pushToast(
+        res.status === 'DONE'
+          ? `Updated on-device yt-dlp to ${res.version || 'latest'}!`
+          : `On-device yt-dlp (${res.version || 'latest'}) is already up to date!`,
+        'success',
+      );
+    } catch (err) {
+      pushToast(
+        err instanceof Error ? err.message : 'Could not update yt-dlp right now.',
+        'warning',
+      );
+    } finally {
+      setIsUpdatingExtractor(false);
+    }
+  }, [isUpdatingExtractor, pushToast]);
+
   useEffect(() => {
     void refreshBackend();
   }, [refreshBackend]);
 
-  // Start real MP3 download via companion server OR graceful static-host browser mode
+  // Start real MP3 download via on-device Android yt-dlp, companion server, OR graceful static-host browser mode
   const startClipboardDownload = useCallback(
     async (rawUrl: string) => {
       const cleanUrl = extractHttpUrl(rawUrl);
       if (!cleanUrl) {
-        pushToast('Paste a valid http(s) link (YouTube, SoundCloud, or .mp3)', 'warning');
+        pushToast('Paste a valid http(s) link (YouTube, TikTok, SoundCloud, or .mp3)', 'warning');
         return;
       }
 
       const apiBase = settingsRef.current.apiBaseUrl;
       const isDirectAudio = DIRECT_AUDIO_URL_RE.test(cleanUrl);
+
+      // Standalone Android APK: run embedded on-device yt-dlp + ffmpeg directly on the phone!
+      if (isNativeAndroid() && !normalizeApiBase(apiBase)) {
+        const jobId = `native-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+        const createdAt = new Date().toISOString();
+        setDownloadJobs((prev) => [
+          {
+            id: jobId,
+            url: cleanUrl,
+            status: 'fetching',
+            progress: 8,
+            stage: 'Resolving YouTube / TikTok stream on device...',
+            createdAt,
+          },
+          ...prev.slice(0, 11),
+        ]);
+
+        try {
+          const downloadedTrack = await downloadNativeAudio({
+            url: cleanUrl,
+            jobId,
+            downloadQuality: settingsRef.current.downloadQuality,
+          });
+
+          nativeDownloadIdsRef.current.add(downloadedTrack.id);
+          const nextTracks = [
+            downloadedTrack,
+            ...tracksRef.current.filter((t) => t.id !== downloadedTrack.id),
+          ];
+          setTracks(nextTracks);
+          saveStoredNativeDownloads(nextTracks, nativeDownloadIdsRef.current);
+
+          setDownloadJobs((prev) =>
+            prev.map((j) =>
+              j.id === jobId
+                ? {
+                    ...j,
+                    status: 'done',
+                    progress: 100,
+                    stage: 'Saved 320kbps MP3 to phone',
+                    title: downloadedTrack.title,
+                    artist: downloadedTrack.artist,
+                    thumbnail: downloadedTrack.coverUrl,
+                    track: downloadedTrack,
+                  }
+                : j,
+            ),
+          );
+
+          setBackendHealth((prev) => ({
+            ...prev,
+            ok: true,
+            isOnDeviceNative: true,
+            trackCount: nativeDownloadIdsRef.current.size,
+          }));
+
+          addNotification({
+            title: `Downloaded ${downloadedTrack.title}`,
+            description: `${downloadedTrack.artist} · Extracted on-device & saved to Music/YOUR MUSIC`,
+            type: 'download',
+            trackId: downloadedTrack.id,
+          });
+          pushToast(`Ready in Vault: "${downloadedTrack.title}"`, 'success');
+
+          if (settingsRef.current.autoPlayDownloaded || !currentTrackIdRef.current) {
+            setCurrentTrackId(downloadedTrack.id);
+            setLoopAState(null);
+            setLoopBState(null);
+            setDuration(downloadedTrack.duration);
+            audioEngine.loadTrack(downloadedTrack, settingsRef.current.autoPlayDownloaded);
+          }
+        } catch (err) {
+          const msg =
+            err instanceof Error && err.message
+              ? err.message
+              : 'On-device extraction failed — tap Update yt-dlp in Settings and retry.';
+          setDownloadJobs((prev) =>
+            prev.map((j) =>
+              j.id === jobId
+                ? { ...j, status: 'error', progress: 0, stage: 'Extraction failed', error: msg }
+                : j,
+            ),
+          );
+          pushToast(msg, 'warning');
+        }
+        return;
+      }
 
       if (!backendHealthRef.current.ok) {
         if (isDirectAudio) {
@@ -1594,7 +1819,10 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
       setTrackContextMenu((prev) => (prev?.trackId === trackId ? null : prev));
 
-      if (target.sourceType === 'device') {
+      if (nativeDownloadIdsRef.current.has(target.id)) {
+        nativeDownloadIdsRef.current.delete(target.id);
+        await deleteNativeDownloadedFile(target.id);
+      } else if (target.sourceType === 'device') {
         resolvedDeviceBlobsRef.current.delete(target.id);
         if (target.audioUrl?.startsWith('blob:')) {
           URL.revokeObjectURL(target.audioUrl);
@@ -1626,6 +1854,7 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       if (target.sourceType === 'device') {
         saveStoredDeviceTracks(remaining);
       }
+      saveStoredNativeDownloads(remaining, nativeDownloadIdsRef.current);
 
       setDownloadJobs((prev) => prev.filter((j) => j.track?.id !== trackId));
 
@@ -1663,6 +1892,11 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       t.id === trackId ? { ...t, favorite: nextFav } : t,
     );
     setTracks(updated);
+
+    if (nativeDownloadIdsRef.current.has(trackId)) {
+      saveStoredNativeDownloads(updated, nativeDownloadIdsRef.current);
+      return;
+    }
 
     if (target.sourceType === 'device') {
       saveStoredDeviceTracks(updated);
@@ -1845,6 +2079,8 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     pasteFromClipboard,
     backendHealth,
     refreshBackend,
+    isUpdatingExtractor,
+    updateNativeExtractor,
 
     canInstallPwa,
     isStandalonePwa,

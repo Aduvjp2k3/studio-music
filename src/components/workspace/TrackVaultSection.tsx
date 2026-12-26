@@ -29,6 +29,11 @@ const SOURCE_BADGE: Record<
     className: 'bg-[#FFEBE4] text-[#D94300]',
     darkClassName: 'bg-[#FF5D0A]/20 text-[#FF884D]',
   },
+  tiktok: {
+    label: 'TIKTOK MP3',
+    className: 'bg-[#FFE8F0] text-[#D11D5C]',
+    darkClassName: 'bg-rose-500/20 text-rose-300',
+  },
   soundcloud: {
     label: 'SC MP3',
     className: 'bg-[#FFF1E5] text-[#FF5D0A]',

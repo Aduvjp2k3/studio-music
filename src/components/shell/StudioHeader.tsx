@@ -226,7 +226,7 @@ export const StudioHeader: React.FC = () => {
                       Paste Clipboard Link
                     </div>
                     <div className="truncate text-[10.5px] text-white/50">
-                      Download YouTube, SoundCloud, or .mp3
+                      Download YouTube, Shorts, TikTok, or .mp3
                     </div>
                   </div>
                 </button>

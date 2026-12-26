@@ -2,7 +2,14 @@ export type NavTab = 'deck' | 'vault' | 'downloader' | 'fx' | 'settings';
 
 export type VisualizerMode = 'vinyl' | 'oscilloscope' | 'spectrum3d' | 'orbital';
 
-export type TrackSourceType = 'demo' | 'youtube' | 'soundcloud' | 'direct' | 'upload' | 'device';
+export type TrackSourceType =
+  | 'demo'
+  | 'youtube'
+  | 'soundcloud'
+  | 'tiktok'
+  | 'direct'
+  | 'upload'
+  | 'device';
 
 export type VaultFilter = 'All' | 'MP3s' | 'Favorites';
 
@@ -88,6 +95,8 @@ export interface BackendHealth {
   };
   ytDlpVersion?: string | null;
   trackCount?: number;
+  /** True when running on-device Android embedded yt-dlp + ffmpeg inside the APK */
+  isOnDeviceNative?: boolean;
 }
 
 export interface DspSettings {

@@ -35,7 +35,10 @@ https://github.com/Aduvjp2k3/studio-music/releases/latest
 
 ## Key Features
 
-- **100% Clean Personal Vault:** Zero preloaded demo tracks — upload `.mp3`, `.wav`, `.m4a`, `.ogg`, or `.flac` files straight from your phone or computer into an offline-persistent IndexedDB Browser Vault, or paste direct `.mp3` links.
+- **On-Device Android MP3 Downloader (`v1.3.0+`):** The Android `.APK` embeds `yt-dlp` + `ffmpeg` natively inside the app (`youtubedl-android`), so pasting **YouTube, YouTube Shorts, TikTok, SoundCloud, or direct audio links** extracts 320kbps MP3s with artwork directly on your phone — zero PC or external server required!
+- **Device MP3 Scanner & Persistent Vault:** Tap **Scan Device MP3s** on Android to load music already stored on your phone via native `MediaStore`, or upload `.mp3`/`.wav`/`.m4a`/`.ogg`/`.flac` files into an offline-persistent IndexedDB Browser Vault.
+- **Volume Boost FX (`100%–300%`) & Obsidian Black Theme:** Boost loudness up to 300% through a brickwall anti-clip limiter (`Max Boost` preset) and toggle between **Light Studio** and **Obsidian Black** themes with 1 tap.
+- **Native Background Playback & System Dynamic Island:** Continues playing seamlessly while using other apps with Android `ForegroundService` (`mediaPlayback`) + `MediaSession` lock-screen & Dynamic Island controls.
 - **Tactile Hardware Vinyl Turntable & 4 Visualizers (60fps):** `Vinyl Halo` (physics-inertia platter, articulated tonearm, pointer/touch scratching, 72-bar radial FFT), `Oscilloscope` (CRT waveform + Lissajous stereo knot), `3D Spectrum`, and `Orbital Synth` — plus fullscreen **Cinema Stage Mode**.
 - **Real-Time Web Audio DSP Console:** Live 3-band mastering EQ (`LOW`, `MID`, `HIGH`), `REVERB` (stereo hall convolver), `WARMTH` (analog lowpass + soft tape saturation), `SPEED` (`0.55×–1.45×` pitch-synced for authentic *Slowed + Reverb*), `Vinyl Crackle`, and 5 presets (`Original`, `Slowed + Reverb`, `Club Bass`, `Lo-Fi Tape`, `Vocal Air`).
 - **Universal Track Removal:** Right-click on desktop (or tap `⋮` / long-press on mobile) on any track to open the YOUR MUSIC action menu / mobile bottom sheet and play, favorite, export `.mp3`, or remove any track.
