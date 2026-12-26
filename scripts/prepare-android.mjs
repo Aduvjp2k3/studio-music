@@ -221,11 +221,16 @@ function patchDeviceMusicPlugin() {
 import android.Manifest;
 import android.content.ContentResolver;
 import android.content.ContentUris;
+import android.content.Context;
 import android.database.Cursor;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.media.MediaMetadataRetriever;
 import android.net.Uri;
 import android.os.Build;
 import android.provider.MediaStore;
 import android.util.Base64;
+import android.util.Size;
 import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.PermissionState;
@@ -237,6 +242,7 @@ import com.getcapacitor.annotation.Permission;
 import com.getcapacitor.annotation.PermissionCallback;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
+import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
@@ -332,11 +338,100 @@ public class DeviceMusicPlugin extends Plugin {
         return "Untitled Audio";
     }
 
+    private void saveScaledJpeg(Bitmap src, File dest) {
+        if (src == null) return;
+        Bitmap toSave = src;
+        try {
+            int w = src.getWidth();
+            int h = src.getHeight();
+            int maxDim = Math.max(w, h);
+            if (maxDim > 360 && w > 0 && h > 0) {
+                float scale = 360f / maxDim;
+                toSave = Bitmap.createScaledBitmap(
+                    src,
+                    Math.max(1, Math.round(w * scale)),
+                    Math.max(1, Math.round(h * scale)),
+                    true
+                );
+            }
+            try (FileOutputStream fos = new FileOutputStream(dest)) {
+                toSave.compress(Bitmap.CompressFormat.JPEG, 85, fos);
+                fos.flush();
+            }
+        } catch (Exception ignored) {
+        } finally {
+            if (toSave != src && !toSave.isRecycled()) {
+                toSave.recycle();
+            }
+            if (!src.isRecycled()) {
+                src.recycle();
+            }
+        }
+    }
+
+    private String extractAndCacheCover(Context ctx, long mediaId, Uri contentUri, File artCacheDir) {
+        File artFile = new File(artCacheDir, "art_" + mediaId + ".jpg");
+        if (artFile.exists() && artFile.length() > 128L) {
+            return artFile.getAbsolutePath();
+        }
+
+        // 1) Try embedded ID3 / MP4 / FLAC picture via MediaMetadataRetriever
+        byte[] embedded = null;
+        MediaMetadataRetriever mmr = new MediaMetadataRetriever();
+        try {
+            mmr.setDataSource(ctx, contentUri);
+            embedded = mmr.getEmbeddedPicture();
+        } catch (Exception ignored) {
+        } finally {
+            try {
+                mmr.release();
+            } catch (Exception ignored) {
+            }
+        }
+
+        if (embedded != null && embedded.length > 0) {
+            try {
+                BitmapFactory.Options bounds = new BitmapFactory.Options();
+                bounds.inJustDecodeBounds = true;
+                BitmapFactory.decodeByteArray(embedded, 0, embedded.length, bounds);
+                int sample = 1;
+                int maxRaw = Math.max(bounds.outWidth, bounds.outHeight);
+                while (maxRaw / sample > 720) {
+                    sample *= 2;
+                }
+                BitmapFactory.Options opts = new BitmapFactory.Options();
+                opts.inSampleSize = sample;
+                Bitmap bmp = BitmapFactory.decodeByteArray(embedded, 0, embedded.length, opts);
+                if (bmp != null) {
+                    saveScaledJpeg(bmp, artFile);
+                }
+            } catch (Exception ignored) {
+            }
+        }
+
+        // 2) Fallback on Android 10+ via ContentResolver.loadThumbnail
+        if ((!artFile.exists() || artFile.length() <= 128L) && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            try {
+                Bitmap thumb = ctx.getContentResolver().loadThumbnail(contentUri, new Size(360, 360), null);
+                if (thumb != null) {
+                    saveScaledJpeg(thumb, artFile);
+                }
+            } catch (Exception ignored) {
+            }
+        }
+
+        return (artFile.exists() && artFile.length() > 128L) ? artFile.getAbsolutePath() : "";
+    }
+
     private void executeScan(PluginCall call) {
         executor.execute(() -> {
             JSArray tracks = new JSArray();
             SimpleDateFormat isoFormat = new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US);
             isoFormat.setTimeZone(TimeZone.getTimeZone("UTC"));
+            File artCacheDir = new File(getContext().getCacheDir(), "track-art");
+            if (!artCacheDir.exists()) {
+                artCacheDir.mkdirs();
+            }
 
             try {
                 ContentResolver resolver = getContext().getContentResolver();
@@ -426,6 +521,10 @@ public class DeviceMusicPlugin extends Plugin {
                             item.put("sizeBytes", sizeBytes);
                             item.put("mimeType", (mimeType != null && !mimeType.isEmpty()) ? mimeType : "audio/mpeg");
                             item.put("path", filePath != null ? filePath : "");
+                            String coverPath = extractAndCacheCover(getContext(), mediaId, contentUri, artCacheDir);
+                            if (!coverPath.isEmpty()) {
+                                item.put("coverPath", coverPath);
+                            }
                             item.put("contentUri", contentUri.toString());
                             item.put("folder", cleanFolderName(relPath, filePath));
                             item.put("createdAt", createdAt);
@@ -1266,9 +1365,11 @@ import android.graphics.BitmapFactory;
 import android.media.MediaMetadata;
 import android.media.session.MediaSession;
 import android.media.session.PlaybackState;
+import android.net.Uri;
 import android.os.Build;
 import android.os.IBinder;
 import android.os.PowerManager;
+import java.io.File;
 
 public class MediaPlaybackService extends Service {
     public static final String CHANNEL_ID = "your_music_playback";
@@ -1283,6 +1384,7 @@ public class MediaPlaybackService extends Service {
     public static final String EXTRA_TITLE = "title";
     public static final String EXTRA_ARTIST = "artist";
     public static final String EXTRA_ALBUM = "album";
+    public static final String EXTRA_COVER_URL = "coverUrl";
     public static final String EXTRA_DURATION_MS = "durationMs";
     public static final String EXTRA_POSITION_MS = "positionMs";
     public static final String EXTRA_IS_PLAYING = "isPlaying";
@@ -1293,10 +1395,13 @@ public class MediaPlaybackService extends Service {
     private MediaSession mediaSession;
     private PowerManager.WakeLock wakeLock;
     private Bitmap defaultArtwork;
+    private String lastCoverUrl = "";
+    private Bitmap lastCoverBitmap = null;
 
     private String currentTitle = "YOUR MUSIC";
     private String currentArtist = "Personal Music Player";
     private String currentAlbum = "YOUR MUSIC";
+    private String currentCoverUrl = "";
     private long currentDurationMs = 180000L;
     private long currentPositionMs = 0L;
     private boolean currentIsPlaying = false;
@@ -1394,8 +1499,55 @@ public class MediaPlaybackService extends Service {
         return PendingIntent.getActivity(this, 100, openIntent, flags);
     }
 
+    private Bitmap resolveCoverBitmap(String coverUrl) {
+        if (coverUrl == null || coverUrl.trim().isEmpty()) {
+            return defaultArtwork;
+        }
+        String trimmed = coverUrl.trim();
+        if (trimmed.equals(lastCoverUrl) && lastCoverBitmap != null && !lastCoverBitmap.isRecycled()) {
+            return lastCoverBitmap;
+        }
+        try {
+            String filePath = null;
+            if (trimmed.startsWith("https://localhost/_capacitor_file_")) {
+                filePath = Uri.decode(trimmed.substring("https://localhost/_capacitor_file_".length()));
+            } else if (trimmed.startsWith("http://localhost/_capacitor_file_")) {
+                filePath = Uri.decode(trimmed.substring("http://localhost/_capacitor_file_".length()));
+            } else if (trimmed.startsWith("/")) {
+                filePath = trimmed;
+            }
+            if (filePath != null && !filePath.isEmpty()) {
+                File f = new File(filePath);
+                if (f.exists() && f.length() > 128L) {
+                    BitmapFactory.Options bounds = new BitmapFactory.Options();
+                    bounds.inJustDecodeBounds = true;
+                    BitmapFactory.decodeFile(f.getAbsolutePath(), bounds);
+                    int sample = 1;
+                    int maxRaw = Math.max(bounds.outWidth, bounds.outHeight);
+                    while (maxRaw / sample > 512) {
+                        sample *= 2;
+                    }
+                    BitmapFactory.Options opts = new BitmapFactory.Options();
+                    opts.inSampleSize = sample;
+                    Bitmap decoded = BitmapFactory.decodeFile(f.getAbsolutePath(), opts);
+                    if (decoded != null) {
+                        if (lastCoverBitmap != null && lastCoverBitmap != defaultArtwork && !lastCoverBitmap.isRecycled()) {
+                            lastCoverBitmap.recycle();
+                        }
+                        lastCoverUrl = trimmed;
+                        lastCoverBitmap = decoded;
+                        return decoded;
+                    }
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        return defaultArtwork;
+    }
+
     private void syncMediaSessionAndNotification() {
         playingActive = currentIsPlaying;
+        Bitmap artwork = resolveCoverBitmap(currentCoverUrl);
 
         if (wakeLock != null) {
             try {
@@ -1415,9 +1567,9 @@ public class MediaPlaybackService extends Service {
                 .putString(MediaMetadata.METADATA_KEY_ALBUM, currentAlbum)
                 .putLong(MediaMetadata.METADATA_KEY_DURATION, Math.max(1000L, currentDurationMs));
 
-            if (defaultArtwork != null) {
-                meta.putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART, defaultArtwork);
-                meta.putBitmap(MediaMetadata.METADATA_KEY_ART, defaultArtwork);
+            if (artwork != null) {
+                meta.putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART, artwork);
+                meta.putBitmap(MediaMetadata.METADATA_KEY_ART, artwork);
             }
             mediaSession.setMetadata(meta.build());
 
@@ -1470,7 +1622,7 @@ public class MediaPlaybackService extends Service {
 
         builder
             .setSmallIcon(R.mipmap.ic_launcher)
-            .setLargeIcon(defaultArtwork)
+            .setLargeIcon(artwork)
             .setContentTitle(currentTitle)
             .setContentText(currentArtist)
             .setSubText(currentAlbum)
@@ -1540,6 +1692,10 @@ public class MediaPlaybackService extends Service {
         if (intent.hasExtra(EXTRA_ALBUM)) {
             String al = intent.getStringExtra(EXTRA_ALBUM);
             if (al != null && !al.trim().isEmpty()) currentAlbum = al;
+        }
+        if (intent.hasExtra(EXTRA_COVER_URL)) {
+            String cu = intent.getStringExtra(EXTRA_COVER_URL);
+            currentCoverUrl = cu != null ? cu : "";
         }
         currentDurationMs = intent.getLongExtra(EXTRA_DURATION_MS, currentDurationMs);
         currentPositionMs = intent.getLongExtra(EXTRA_POSITION_MS, currentPositionMs);
@@ -1654,6 +1810,7 @@ public class NativeMediaSessionPlugin extends Plugin {
             intent.putExtra(MediaPlaybackService.EXTRA_TITLE, call.getString("title", "YOUR MUSIC"));
             intent.putExtra(MediaPlaybackService.EXTRA_ARTIST, call.getString("artist", "Personal Music Player"));
             intent.putExtra(MediaPlaybackService.EXTRA_ALBUM, call.getString("album", "YOUR MUSIC"));
+            intent.putExtra(MediaPlaybackService.EXTRA_COVER_URL, call.getString("coverUrl", ""));
             double durSec = call.getDouble("durationSec", 180.0);
             double posSec = call.getDouble("positionSec", 0.0);
             boolean playing = Boolean.TRUE.equals(call.getBoolean("isPlaying", false));

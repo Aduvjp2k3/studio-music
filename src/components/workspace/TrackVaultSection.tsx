@@ -486,7 +486,10 @@ export const TrackVaultSection: React.FC = () => {
             const isCurrent = track.id === currentTrackId;
             const isSpinning = isCurrent && isPlaying;
             const sourceMeta = SOURCE_BADGE[track.sourceType];
-            const canDownload = track.sourceType !== 'demo' && Boolean(track.downloadUrl);
+            const canDownload =
+              track.sourceType !== 'demo' &&
+              track.sourceType !== 'device' &&
+              Boolean(track.downloadUrl);
 
             return (
               <div
@@ -528,11 +531,15 @@ export const TrackVaultSection: React.FC = () => {
                   }`}
                 >
                   <img
+                    key={track.coverUrl}
                     src={track.coverUrl}
                     alt={track.title}
                     draggable={false}
                     onError={(e) => {
-                      e.currentTarget.src = './assets/artwork-cover.png';
+                      if (!e.currentTarget.dataset.fallbackApplied) {
+                        e.currentTarget.dataset.fallbackApplied = '1';
+                        e.currentTarget.src = './assets/artwork-cover.png';
+                      }
                     }}
                     className={`h-full w-full object-cover transition-transform duration-300 ${
                       isSpinning ? 'scale-105' : 'group-hover:scale-105'
@@ -581,7 +588,7 @@ export const TrackVaultSection: React.FC = () => {
                       <>
                         <span className={isBlack ? 'text-white/25' : 'text-[#C4C4CA]'}>·</span>
                         <span
-                          className={`max-w-[92px] truncate rounded px-1.5 py-[0.5px] text-[10px] font-medium ${
+                          className={`max-w-[96px] truncate rounded px-1.5 py-[0.5px] text-[10px] font-medium ${
                             isBlack
                               ? 'bg-white/[0.08] text-white/70'
                               : 'bg-[#F3F3F5] text-[#52525B]'
@@ -591,8 +598,18 @@ export const TrackVaultSection: React.FC = () => {
                         </span>
                       </>
                     )}
-                    <span className={isBlack ? 'text-white/25' : 'text-[#C4C4CA]'}>·</span>
-                    <span className="shrink-0 tabular-nums">{track.bpm} BPM</span>
+                    <span
+                      className={`${track.folder ? 'hidden sm:inline' : ''} ${
+                        isBlack ? 'text-white/25' : 'text-[#C4C4CA]'
+                      }`}
+                    >
+                      ·
+                    </span>
+                    <span
+                      className={`shrink-0 tabular-nums ${track.folder ? 'hidden sm:inline' : ''}`}
+                    >
+                      {track.bpm} BPM
+                    </span>
                     <span className={isBlack ? 'text-white/25' : 'text-[#C4C4CA]'}>·</span>
                     <span className="shrink-0 tabular-nums">{formatDuration(track.duration)}</span>
                   </div>

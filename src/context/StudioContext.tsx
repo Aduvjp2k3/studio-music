@@ -67,6 +67,7 @@ import {
   subscribeNativeDownloadProgress,
   updateNativeYtDlp,
 } from '../utils/nativeDownloader';
+import { extractEmbeddedMp3Cover } from '../utils/id3Art';
 
 const SETTINGS_STORAGE_KEY = 'studio.settings.v1';
 const DEVICE_TRACKS_STORAGE_KEY = 'studio.deviceTracks.v1';
@@ -999,6 +1000,7 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       title: currentTrack.title,
       artist: currentTrack.artist,
       album: currentTrack.album || 'YOUR MUSIC',
+      coverUrl: currentTrack.coverUrl,
       durationSec: Math.max(1, Number.isFinite(duration) ? duration : currentTrack.duration || 180),
       positionSec: Math.max(0, Number.isFinite(currentTime) ? currentTime : 0),
       isPlaying,
@@ -1580,6 +1582,50 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     };
   }, [pushToast, startClipboardDownload]);
 
+  // One-time silent background cover art hydration for persisted Android device tracks upgraded from <= v1.3.2
+  useEffect(() => {
+    if (!isNativeAndroid()) return;
+    const needsArt = tracksRef.current.some(
+      (t) => t.sourceType === 'device' && (!t.coverUrl || t.coverUrl === DEFAULT_COVER_URL),
+    );
+    if (!needsArt) return;
+
+    let cancelled = false;
+    void scanNativeDeviceAudio()
+      .then((scanned) => {
+        if (cancelled || scanned.length === 0) return;
+        const coverById = new Map<string, string>();
+        for (const item of scanned) {
+          if (item.coverUrl && item.coverUrl !== DEFAULT_COVER_URL) {
+            coverById.set(item.id, item.coverUrl);
+          }
+        }
+        if (coverById.size === 0) return;
+
+        let changed = false;
+        const updated = tracksRef.current.map((t) => {
+          const realCover = coverById.get(t.id);
+          if (realCover && t.coverUrl !== realCover) {
+            changed = true;
+            return { ...t, coverUrl: realCover };
+          }
+          return t;
+        });
+
+        if (changed) {
+          setTracks(updated);
+          saveStoredDeviceTracks(updated);
+        }
+      })
+      .catch(() => {
+        // Silent best-effort hydration — never disrupts launch
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   // Global Ctrl+V / paste shortcut & Space / Escape keyboard shortcuts
   useEffect(() => {
     const handleGlobalPaste = (e: ClipboardEvent) => {
@@ -1687,6 +1733,7 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         const baseTitle = file.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').trim();
         const createdAt = new Date().toISOString();
         const peaks = generateWaveformPeaks(file.name, 72);
+        const embeddedCover = await extractEmbeddedMp3Cover(file);
 
         const storedRecord: StoredLocalTrack = {
           id,
@@ -1695,7 +1742,7 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           genre: 'Local Audio',
           bpm: 116,
           duration: 180,
-          coverUrl: DEFAULT_COVER_URL,
+          coverUrl: embeddedCover || DEFAULT_COVER_URL,
           sourceType: 'upload',
           sizeBytes: file.size,
           favorite: false,
@@ -1761,9 +1808,32 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           return;
         }
 
-        const existingIds = new Set(tracksRef.current.map((t) => t.id));
+        const scannedById = new Map(scanned.map((s) => [s.id, s]));
+        let updatedCoversCount = 0;
+
+        // Refresh embedded cover art on already-scanned device tracks
+        const refreshedExisting = tracksRef.current.map((existing) => {
+          const fresh = scannedById.get(existing.id);
+          if (
+            fresh &&
+            fresh.coverUrl &&
+            fresh.coverUrl !== DEFAULT_COVER_URL &&
+            existing.coverUrl !== fresh.coverUrl
+          ) {
+            updatedCoversCount += 1;
+            return {
+              ...existing,
+              coverUrl: fresh.coverUrl,
+              album: existing.album || fresh.album,
+              folder: existing.folder || fresh.folder,
+            };
+          }
+          return existing;
+        });
+
+        const existingIds = new Set(refreshedExisting.map((t) => t.id));
         const existingFingerprints = new Set(
-          tracksRef.current.map(
+          refreshedExisting.map(
             (t) => `${t.title.trim().toLowerCase()}::${t.sizeBytes ?? 0}`,
           ),
         );
@@ -1774,14 +1844,23 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         });
 
         if (newlyAdded.length === 0) {
-          pushToast(
-            `Found ${scanned.length} audio files — all are already in Your Vault`,
-            'info',
-          );
+          if (updatedCoversCount > 0) {
+            setTracks(refreshedExisting);
+            saveStoredDeviceTracks(refreshedExisting);
+            pushToast(
+              `Updated original album covers for ${updatedCoversCount} tracks!`,
+              'success',
+            );
+          } else {
+            pushToast(
+              `Found ${scanned.length} audio files — all are already in Your Vault`,
+              'info',
+            );
+          }
           return;
         }
 
-        const merged = [...newlyAdded, ...tracksRef.current];
+        const merged = [...newlyAdded, ...refreshedExisting];
         setTracks(merged);
         saveStoredDeviceTracks(merged);
 

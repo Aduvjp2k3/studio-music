@@ -4,6 +4,7 @@ export interface NativeMediaStatePayload {
   title: string;
   artist: string;
   album?: string;
+  coverUrl?: string;
   durationSec: number;
   positionSec: number;
   isPlaying: boolean;

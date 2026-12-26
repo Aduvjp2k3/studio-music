@@ -11,6 +11,7 @@ interface NativeDeviceAudioItem {
   sizeBytes?: number;
   mimeType?: string;
   path?: string;
+  coverPath?: string;
   contentUri?: string;
   folder?: string;
   createdAt?: string;
@@ -53,6 +54,8 @@ export async function scanNativeDeviceAudio(): Promise<StudioTrack[]> {
   return rawList.map((item) => {
     const cleanPath = item.path?.trim();
     const convertedUrl = cleanPath ? Capacitor.convertFileSrc(cleanPath) : undefined;
+    const cleanCover = item.coverPath?.trim();
+    const coverUrl = cleanCover ? Capacitor.convertFileSrc(cleanCover) : DEFAULT_COVER_URL;
     const folder = item.folder?.trim() || 'Device';
 
     return {
@@ -64,7 +67,7 @@ export async function scanNativeDeviceAudio(): Promise<StudioTrack[]> {
       bpm: 96 + (stableHash(item.id || item.title) % 36),
       duration:
         typeof item.duration === 'number' && item.duration > 0 ? item.duration : 180,
-      coverUrl: DEFAULT_COVER_URL,
+      coverUrl,
       audioUrl: convertedUrl,
       downloadUrl: convertedUrl,
       sourceType: 'device',
