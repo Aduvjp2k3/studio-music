@@ -40,9 +40,15 @@ interface NativeDownloaderPluginInterface {
     quality: string;
   }): Promise<{ track: NativeDownloadedTrackRaw }>;
   deleteDownloadedFile(options: { id: string }): Promise<{ ok: boolean }>;
+  readClipboard(): Promise<{ text: string }>;
+  consumeSharedText(): Promise<{ text: string }>;
   addListener(
     eventName: 'downloadProgress',
     listenerFunc: (event: NativeDownloadProgressEvent) => void,
+  ): Promise<{ remove: () => Promise<void> }>;
+  addListener(
+    eventName: 'sharedText',
+    listenerFunc: (event: { text: string }) => void,
   ): Promise<{ remove: () => Promise<void> }>;
 }
 
@@ -160,6 +166,42 @@ export async function subscribeNativeDownloadProgress(
   if (!isNative()) return () => {};
   try {
     const handle = await NativeDownloader.addListener('downloadProgress', handler);
+    return () => {
+      void handle.remove();
+    };
+  } catch {
+    return () => {};
+  }
+}
+
+export async function readNativeClipboard(): Promise<string> {
+  if (!isNative()) return '';
+  try {
+    const res = await NativeDownloader.readClipboard();
+    return typeof res?.text === 'string' ? res.text : '';
+  } catch {
+    return '';
+  }
+}
+
+export async function consumeNativeSharedText(): Promise<string> {
+  if (!isNative()) return '';
+  try {
+    const res = await NativeDownloader.consumeSharedText();
+    return typeof res?.text === 'string' ? res.text : '';
+  } catch {
+    return '';
+  }
+}
+
+export async function addNativeShareListener(
+  handler: (text: string) => void,
+): Promise<() => void> {
+  if (!isNative()) return () => {};
+  try {
+    const handle = await NativeDownloader.addListener('sharedText', (evt) => {
+      if (evt?.text) handler(evt.text);
+    });
     return () => {
       void handle.remove();
     };

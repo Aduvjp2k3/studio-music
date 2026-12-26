@@ -58,9 +58,12 @@ import {
   updateNativeMediaState,
 } from '../utils/nativeMediaSession';
 import {
+  addNativeShareListener,
+  consumeNativeSharedText,
   deleteNativeDownloadedFile,
   downloadNativeAudio,
   getNativeEngineStatus,
+  readNativeClipboard,
   subscribeNativeDownloadProgress,
   updateNativeYtDlp,
 } from '../utils/nativeDownloader';
@@ -337,10 +340,13 @@ const StudioContext = createContext<StudioContextValue | null>(null);
 
 const DIRECT_AUDIO_URL_RE = /\.(mp3|wav|ogg|m4a|flac|aac|opus)(\?|#|$)/i;
 
-function extractHttpUrl(raw: string): string | null {
-  const match = raw.trim().match(/https?:\/\/[^\s"'<>]+/i);
-  return match ? match[0] : null;
+function extractUrlFromText(raw: string): string | null {
+  const match = raw.match(/https?:\/\/[^\s<>"{}|\\^`[\]]+/i);
+  if (!match) return null;
+  return match[0].replace(/[.,)!?;:'"]+$/, '');
 }
+
+const extractHttpUrl = extractUrlFromText;
 
 function normalizeApiBase(rawBase: string): string {
   return rawBase.trim().replace(/\/+$/, '');
@@ -1520,24 +1526,58 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     [addNotification, pushToast],
   );
 
-  // 1-click read clipboard & download
+  // 1-click read clipboard & download (uses native Android ClipboardManager inside APK!)
   const pasteFromClipboard = useCallback(async () => {
     try {
-      if (!navigator.clipboard || !navigator.clipboard.readText) {
-        pushToast('Press Ctrl+V anywhere to paste an audio link', 'info');
+      let clipText = '';
+      if (isNativeAndroid()) {
+        clipText = await readNativeClipboard();
+      } else if (navigator.clipboard && navigator.clipboard.readText) {
+        clipText = await navigator.clipboard.readText();
+      } else {
+        pushToast('Tap and hold the URL box, then tap Paste', 'info');
         return;
       }
-      const clipText = await navigator.clipboard.readText();
-      const url = extractHttpUrl(clipText || '');
+
+      const url = extractUrlFromText(clipText || '');
       if (!url) {
-        pushToast('Clipboard does not contain an http(s) audio link', 'warning');
+        pushToast('Clipboard does not contain a YouTube, TikTok, or audio link', 'warning');
         return;
       }
-      pushToast('Clipboard link captured — processing...', 'info');
+      pushToast('Clipboard link captured — downloading...', 'info');
       await startClipboardDownload(url);
     } catch {
-      pushToast('Clipboard permission blocked — press Ctrl+V directly in the app', 'warning');
+      pushToast('Tap and hold the URL box, then tap Paste', 'warning');
     }
+  }, [pushToast, startClipboardDownload]);
+
+  // Share -> YOUR MUSIC Android Intent handler (auto-extracts URL from TikTok/YouTube share text!)
+  useEffect(() => {
+    if (!isNativeAndroid()) return;
+    let active = true;
+
+    const handleShared = (sharedText: string) => {
+      if (!active) return;
+      const url = extractUrlFromText(sharedText || '');
+      if (!url) return;
+      setActiveTab('deck');
+      pushToast('Shared link received — extracting audio...', 'info');
+      void startClipboardDownload(url);
+    };
+
+    void consumeNativeSharedText().then((initialShared) => {
+      if (initialShared) handleShared(initialShared);
+    });
+
+    let unsub = () => {};
+    void addNativeShareListener(handleShared).then((fn) => {
+      unsub = fn;
+    });
+
+    return () => {
+      active = false;
+      unsub();
+    };
   }, [pushToast, startClipboardDownload]);
 
   // Global Ctrl+V / paste shortcut & Space / Escape keyboard shortcuts

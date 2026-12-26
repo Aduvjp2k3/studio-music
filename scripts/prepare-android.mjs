@@ -76,6 +76,16 @@ function patchAndroidManifest() {
     );
   }
 
+  if (!xml.includes('android.intent.action.SEND')) {
+    const shareFilter =
+      '\n            <intent-filter>\n' +
+      '                <action android:name="android.intent.action.SEND" />\n' +
+      '                <category android:name="android.intent.category.DEFAULT" />\n' +
+      '                <data android:mimeType="text/plain" />\n' +
+      '            </intent-filter>\n        </activity>';
+    xml = xml.replace('</activity>', shareFilter);
+  }
+
   if (!xml.includes('android:name=".MediaPlaybackService"')) {
     const serviceDecl =
       '\n        <service\n' +
@@ -495,6 +505,8 @@ function patchNativeDownloaderPlugin() {
 
   const pluginJava = `package com.aduvjp2k3.yourmusic;
 
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.ContentResolver;
 import android.content.ContentValues;
 import android.content.Context;
@@ -517,6 +529,7 @@ import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.lang.ref.WeakReference;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.net.URLEncoder;
@@ -540,7 +553,69 @@ public class NativeDownloaderPlugin extends Plugin {
     private static final AtomicBoolean BG_UPDATE_STARTED = new AtomicBoolean(false);
     private static final String USER_AGENT = "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36";
 
+    private static WeakReference<NativeDownloaderPlugin> activeInstance = new WeakReference<>(null);
+    private static volatile String pendingSharedText = null;
+
     private final ExecutorService executor = Executors.newCachedThreadPool();
+
+    @Override
+    public void load() {
+        super.load();
+        activeInstance = new WeakReference<>(this);
+    }
+
+    public static void handleSharedText(String text) {
+        if (text == null || text.trim().isEmpty()) return;
+        String trimmed = text.trim();
+        pendingSharedText = trimmed;
+        NativeDownloaderPlugin plugin = activeInstance.get();
+        if (plugin != null) {
+            JSObject evt = new JSObject();
+            evt.put("text", trimmed);
+            plugin.notifyListeners("sharedText", evt);
+        }
+    }
+
+    @PluginMethod
+    public void consumeSharedText(PluginCall call) {
+        String text = pendingSharedText;
+        pendingSharedText = null;
+        JSObject res = new JSObject();
+        res.put("text", text != null ? text : "");
+        call.resolve(res);
+    }
+
+    @PluginMethod
+    public void readClipboard(PluginCall call) {
+        Runnable reader = () -> {
+            try {
+                ClipboardManager cm = (ClipboardManager) getContext().getSystemService(Context.CLIPBOARD_SERVICE);
+                String text = "";
+                if (cm != null && cm.hasPrimaryClip()) {
+                    ClipData clip = cm.getPrimaryClip();
+                    if (clip != null && clip.getItemCount() > 0) {
+                        CharSequence coerced = clip.getItemAt(0).coerceToText(getContext());
+                        if (coerced != null) {
+                            text = coerced.toString();
+                        }
+                    }
+                }
+                JSObject res = new JSObject();
+                res.put("text", text);
+                call.resolve(res);
+            } catch (Exception ex) {
+                JSObject res = new JSObject();
+                res.put("text", "");
+                call.resolve(res);
+            }
+        };
+
+        if (getActivity() != null) {
+            getActivity().runOnUiThread(reader);
+        } else {
+            reader.run();
+        }
+    }
 
     private void ensureInitialized(Context ctx) throws Exception {
         if (!engineInitialized) {
@@ -1634,6 +1709,7 @@ function patchMainActivityInsets() {
 
   const javaSource = `package com.aduvjp2k3.yourmusic;
 
+import android.content.Intent;
 import android.graphics.Color;
 import android.os.Bundle;
 import android.view.View;
@@ -1650,6 +1726,16 @@ public class MainActivity extends BridgeActivity {
 
     public static void setBlackThemeActive(boolean isBlack) {
         blackThemeActive = isBlack;
+    }
+
+    private void handleIncomingIntent(Intent intent) {
+        if (intent == null) return;
+        if (Intent.ACTION_SEND.equals(intent.getAction()) && "text/plain".equals(intent.getType())) {
+            String shared = intent.getStringExtra(Intent.EXTRA_TEXT);
+            if (shared != null && !shared.trim().isEmpty()) {
+                NativeDownloaderPlugin.handleSharedText(shared);
+            }
+        }
     }
 
     public void applySystemBarAppearance() {
@@ -1697,6 +1783,14 @@ public class MainActivity extends BridgeActivity {
 
         applySystemBarAppearance();
         getWindow().getDecorView().post(this::applySystemBarAppearance);
+        handleIncomingIntent(getIntent());
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        handleIncomingIntent(intent);
     }
 
     @Override
