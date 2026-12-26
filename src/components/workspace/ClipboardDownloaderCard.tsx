@@ -44,7 +44,10 @@ export const ClipboardDownloaderCard: React.FC = () => {
     uploadLocalFiles,
     selectTrack,
     openTrackContextMenu,
+    settings,
   } = useStudio();
+
+  const isBlack = settings.theme === 'black';
 
   const [urlInput, setUrlInput] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -114,15 +117,19 @@ export const ClipboardDownloaderCard: React.FC = () => {
       return {
         label: 'Checking…',
         dotClass: 'bg-[#A1A1AA]',
-        pillClass: 'bg-[#F4F4F6] text-[#76767E] border-black/[0.05]',
+        pillClass: isBlack
+          ? 'bg-[#1A1A20] text-white/60 border-white/[0.08]'
+          : 'bg-[#F4F4F6] text-[#76767E] border-black/[0.05]',
         title: 'Checking local MP3 engine on :3001',
       };
     }
     if (backendHealth.ok && backendHealth.capabilities.ytDlp) {
       return {
         label: 'yt-dlp Ready',
-        dotClass: 'bg-[#357A19]',
-        pillClass: 'bg-[#E4F8D2] text-[#2F6D15] border-[#357A19]/15',
+        dotClass: isBlack ? 'bg-emerald-400' : 'bg-[#357A19]',
+        pillClass: isBlack
+          ? 'bg-emerald-500/15 text-emerald-300 border-emerald-400/25'
+          : 'bg-[#E4F8D2] text-[#2F6D15] border-[#357A19]/15',
         title: `yt-dlp ${backendHealth.ytDlpVersion ?? 'installed'} · ${
           backendHealth.capabilities.ffmpeg ? '320kbps MP3 via ffmpeg' : 'Audio stream ready'
         } (click to refresh)`,
@@ -132,14 +139,18 @@ export const ClipboardDownloaderCard: React.FC = () => {
       return {
         label: 'Direct MP3 Ready',
         dotClass: 'bg-[#FF5D0A]',
-        pillClass: 'bg-[#FFF3EC] text-[#D94A00] border-[#FF5D0A]/20',
+        pillClass: isBlack
+          ? 'bg-[#FF5D0A]/15 text-[#FF884D] border-[#FF5D0A]/30'
+          : 'bg-[#FFF3EC] text-[#D94A00] border-[#FF5D0A]/20',
         title: 'Direct .mp3/.wav URL downloads ready (click to refresh)',
       };
     }
     return {
       label: 'Browser Vault Ready',
-      dotClass: 'bg-[#E8A33A]',
-      pillClass: 'bg-[#FFF6E8] text-[#9A5B0B] border-[#E8A33A]/30',
+      dotClass: isBlack ? 'bg-amber-400' : 'bg-[#E8A33A]',
+      pillClass: isBlack
+        ? 'bg-amber-500/15 text-amber-300 border-amber-400/25'
+        : 'bg-[#FFF6E8] text-[#9A5B0B] border-[#E8A33A]/30',
       title:
         'Browser Vault mode: upload MP3/WAV files or paste direct .mp3 links — they are saved on this device. YouTube/SoundCloud need the companion server (npm run server, or set a Backend URL in Settings).',
     };
@@ -151,12 +162,20 @@ export const ClipboardDownloaderCard: React.FC = () => {
   return (
     <section
       aria-label="Clipboard to MP3 downloader"
-      className="flex shrink-0 flex-col gap-3 rounded-[26px] border border-black/[0.04] bg-white p-3.5 shadow-[0_2px_14px_rgba(17,17,18,0.035)] sm:p-4"
+      className={`flex shrink-0 flex-col gap-3 rounded-[26px] border p-3.5 transition-colors sm:p-4 ${
+        isBlack
+          ? 'border-white/[0.08] bg-[#111114] shadow-[0_8px_28px_rgba(0,0,0,0.45)]'
+          : 'border-black/[0.04] bg-white shadow-[0_2px_14px_rgba(17,17,18,0.035)]'
+      }`}
     >
       {/* Header Row */}
       <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5">
         <div className="flex shrink-0 items-center gap-2">
-          <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-xl bg-[#FFF2EA] text-[#FF5D0A]">
+          <span
+            className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-xl ${
+              isBlack ? 'bg-[#FF5D0A]/15 text-[#FF7A33]' : 'bg-[#FFF2EA] text-[#FF5D0A]'
+            }`}
+          >
             <ArrowDownToLine className="h-3.5 w-3.5" strokeWidth={2.2} />
           </span>
           <h2 className="whitespace-nowrap font-display text-[17px] font-bold leading-none tracking-[-0.025em] text-[#111112]">
@@ -185,9 +204,15 @@ export const ClipboardDownloaderCard: React.FC = () => {
 
           <span
             title="Press Ctrl+V anywhere in YOUR MUSIC to auto-download a copied audio link"
-            className="hidden items-center gap-1 rounded-full border border-black/[0.06] bg-[#F7F7F8] px-2 py-1 text-[10px] font-medium leading-none text-[#76767E] xl:inline-flex"
+            className={`hidden items-center gap-1 rounded-full border px-2 py-1 text-[10px] font-medium leading-none xl:inline-flex ${
+              isBlack
+                ? 'border-white/[0.08] bg-[#1A1A20] text-white/55'
+                : 'border-black/[0.06] bg-[#F7F7F8] text-[#76767E]'
+            }`}
           >
-            <kbd className="font-sans font-semibold text-[#111112]">Ctrl+V</kbd>
+            <kbd className={`font-sans font-semibold ${isBlack ? 'text-white/90' : 'text-[#111112]'}`}>
+              Ctrl+V
+            </kbd>
             <span>anywhere</span>
           </span>
         </div>
@@ -196,7 +221,11 @@ export const ClipboardDownloaderCard: React.FC = () => {
       {/* Dark-Accented URL Input Bar */}
       <form
         onSubmit={(e) => void handleSubmit(e)}
-        className="flex flex-wrap items-center gap-1.5 rounded-[18px] bg-[#101012] p-1.5 pl-3 shadow-[inset_0_1px_0_rgba(255,255,255,0.06),0_8px_20px_rgba(12,12,14,0.12)] ring-1 ring-black/15 transition focus-within:ring-2 focus-within:ring-[#FF5D0A]/80 sm:flex-nowrap"
+        className={`flex flex-wrap items-center gap-1.5 rounded-[18px] p-1.5 pl-3 ring-1 transition focus-within:ring-2 focus-within:ring-[#FF5D0A]/80 sm:flex-nowrap ${
+          isBlack
+            ? 'bg-[#070709] shadow-[inset_0_2px_8px_rgba(0,0,0,0.65)] ring-white/[0.09]'
+            : 'bg-[#101012] shadow-[inset_0_1px_0_rgba(255,255,255,0.06),0_8px_20px_rgba(12,12,14,0.12)] ring-black/15'
+        }`}
       >
         <div className="flex min-h-[42px] min-w-0 basis-full items-center gap-1.5 sm:min-h-0 sm:flex-1 sm:basis-auto">
           <Link2 className="h-3.5 w-3.5 shrink-0 text-white/40" strokeWidth={2} />
@@ -266,10 +295,16 @@ export const ClipboardDownloaderCard: React.FC = () => {
         aria-label="Drop MP3 or WAV audio files here or click to browse"
         className={`flex min-h-[44px] cursor-pointer items-center justify-between gap-2.5 rounded-[16px] border border-dashed px-3 py-2 transition-all duration-150 ${
           dragActive
-            ? 'scale-[1.005] border-[#FF5D0A] bg-[#FFF2EA] ring-2 ring-[#FF5D0A]/20'
+            ? isBlack
+              ? 'scale-[1.005] border-[#FF5D0A] bg-[#FF5D0A]/15 ring-2 ring-[#FF5D0A]/25'
+              : 'scale-[1.005] border-[#FF5D0A] bg-[#FFF2EA] ring-2 ring-[#FF5D0A]/20'
             : offlineMode
-              ? 'border-[#FF5D0A]/50 bg-[#FFF6F0] hover:border-[#FF5D0A] hover:bg-[#FFF1E8]'
-              : 'border-black/[0.11] bg-[#F8F8FA] hover:border-[#FF5D0A]/45 hover:bg-[#FFF8F4]'
+              ? isBlack
+                ? 'border-[#FF5D0A]/40 bg-[#181414] hover:border-[#FF5D0A]/75 hover:bg-[#1E1715]'
+                : 'border-[#FF5D0A]/50 bg-[#FFF6F0] hover:border-[#FF5D0A] hover:bg-[#FFF1E8]'
+              : isBlack
+                ? 'border-white/[0.12] bg-[#17171C] hover:border-[#FF5D0A]/55 hover:bg-[#1C1919]'
+                : 'border-black/[0.11] bg-[#F8F8FA] hover:border-[#FF5D0A]/45 hover:bg-[#FFF8F4]'
         }`}
       >
         <input
@@ -286,7 +321,9 @@ export const ClipboardDownloaderCard: React.FC = () => {
             className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full transition ${
               dragActive
                 ? 'bg-[#FF5D0A] text-white'
-                : 'bg-[#FFF0E6] text-[#FF5D0A]'
+                : isBlack
+                  ? 'bg-[#FF5D0A]/15 text-[#FF7A33]'
+                  : 'bg-[#FFF0E6] text-[#FF5D0A]'
             }`}
           >
             {uploading ? (
@@ -295,14 +332,20 @@ export const ClipboardDownloaderCard: React.FC = () => {
               <UploadCloud className="h-3.5 w-3.5" strokeWidth={2} />
             )}
           </span>
-          <p className="truncate text-[12px] text-[#3F3F46]">
+          <p className={`truncate text-[12px] ${isBlack ? 'text-white/65' : 'text-[#3F3F46]'}`}>
             {dragActive ? (
               <span className="font-semibold text-[#FF5D0A]">Release to import into Vault</span>
             ) : uploading ? (
-              <span className="font-medium text-[#111112]">Uploading local audio…</span>
+              <span className={`font-medium ${isBlack ? 'text-white' : 'text-[#111112]'}`}>
+                Uploading local audio…
+              </span>
             ) : (
               <>
-                Drop <span className="font-medium text-[#111112]">.mp3 / .wav</span> files here or{' '}
+                Drop{' '}
+                <span className={`font-medium ${isBlack ? 'text-white' : 'text-[#111112]'}`}>
+                  .mp3 / .wav
+                </span>{' '}
+                files here or{' '}
                 <span className="font-semibold text-[#FF5D0A] underline decoration-[#FF5D0A]/40 underline-offset-2">
                   browse
                 </span>
@@ -315,7 +358,9 @@ export const ClipboardDownloaderCard: React.FC = () => {
           className={`shrink-0 rounded-full px-2.5 py-1 text-[10.5px] font-semibold ${
             offlineMode
               ? 'bg-[#FF5D0A] text-white shadow-[0_4px_10px_rgba(255,93,10,0.3)]'
-              : 'hidden bg-white text-[#9A9AA0] ring-1 ring-black/[0.05] sm:inline-block'
+              : isBlack
+                ? 'hidden bg-[#222229] text-white/55 ring-1 ring-white/[0.08] sm:inline-block'
+                : 'hidden bg-white text-[#9A9AA0] ring-1 ring-black/[0.05] sm:inline-block'
           }`}
         >
           {offlineMode ? 'Pick files' : 'MP3 · WAV · FLAC'}
@@ -324,7 +369,13 @@ export const ClipboardDownloaderCard: React.FC = () => {
 
       {/* Browser Vault guidance when the companion server isn't connected */}
       {offlineMode && (
-        <p className="-mt-1 rounded-[14px] bg-[#FFF8EE] px-3 py-2 text-[11px] leading-relaxed text-[#8A5A14]">
+        <p
+          className={`-mt-1 rounded-[14px] px-3 py-2 text-[11px] leading-relaxed ${
+            isBlack
+              ? 'border border-amber-400/20 bg-[#191611] text-amber-200/80'
+              : 'bg-[#FFF8EE] text-[#8A5A14]'
+          }`}
+        >
           <span className="font-semibold">Browser Vault mode:</span> upload MP3/WAV files or paste direct{' '}
           <span className="font-medium">.mp3</span> links — they're saved on this device. YouTube &amp;
           SoundCloud need the companion server (<code className="font-semibold">npm run server</code> or a
@@ -363,10 +414,16 @@ export const ClipboardDownloaderCard: React.FC = () => {
                   }
                   className={`rounded-[15px] border p-2.5 transition ${
                     isError
-                      ? 'border-[#C44536]/20 bg-[#FFF7F6]'
+                      ? isBlack
+                        ? 'border-red-400/25 bg-red-500/10'
+                        : 'border-[#C44536]/20 bg-[#FFF7F6]'
                       : isDone
-                        ? 'border-[#357A19]/15 bg-[#F8FBF6]'
-                        : 'border-black/[0.05] bg-[#F8F8FA]'
+                        ? isBlack
+                          ? 'border-emerald-400/25 bg-emerald-500/10'
+                          : 'border-[#357A19]/15 bg-[#F8FBF6]'
+                        : isBlack
+                          ? 'border-white/[0.08] bg-[#17171C]'
+                          : 'border-black/[0.05] bg-[#F8F8FA]'
                   }`}
                 >
                   <div className="flex items-center gap-2.5">
@@ -384,10 +441,16 @@ export const ClipboardDownloaderCard: React.FC = () => {
                       <span
                         className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${
                           isError
-                            ? 'bg-[#FDE2DD] text-[#C44536]'
+                            ? isBlack
+                              ? 'bg-red-500/20 text-red-300'
+                              : 'bg-[#FDE2DD] text-[#C44536]'
                             : isDone
-                              ? 'bg-[#DDF7C8] text-[#357A19]'
-                              : 'bg-[#FFF1E8] text-[#FF5D0A]'
+                              ? isBlack
+                                ? 'bg-emerald-500/20 text-emerald-300'
+                                : 'bg-[#DDF7C8] text-[#357A19]'
+                              : isBlack
+                                ? 'bg-[#FF5D0A]/20 text-[#FF7A33]'
+                                : 'bg-[#FFF1E8] text-[#FF5D0A]'
                         }`}
                       >
                         {isWorking ? (
@@ -407,7 +470,11 @@ export const ClipboardDownloaderCard: React.FC = () => {
                       </p>
                       <p
                         className={`mt-0.5 truncate text-[10.5px] leading-tight ${
-                          isError ? 'text-[#C44536]' : 'text-[#76767E]'
+                          isError
+                            ? isBlack
+                              ? 'text-red-300'
+                              : 'text-[#C44536]'
+                            : 'text-[#76767E]'
                         }`}
                       >
                         {isError
@@ -423,7 +490,13 @@ export const ClipboardDownloaderCard: React.FC = () => {
                     {/* Right Actions */}
                     <div className="flex shrink-0 items-center gap-1.5">
                       {isWorking && (
-                        <span className="rounded-full bg-[#FFF1E8] px-2 py-0.5 text-[10.5px] font-bold tabular-nums text-[#FF5D0A]">
+                        <span
+                          className={`rounded-full px-2 py-0.5 text-[10.5px] font-bold tabular-nums ${
+                            isBlack
+                              ? 'bg-[#FF5D0A]/20 text-[#FF8547]'
+                              : 'bg-[#FFF1E8] text-[#FF5D0A]'
+                          }`}
+                        >
                           {pct}%
                         </span>
                       )}
@@ -442,7 +515,11 @@ export const ClipboardDownloaderCard: React.FC = () => {
                             <a
                               href={liveTrack.downloadUrl}
                               download={`${toSafeFilename(liveTrack.title)}.mp3`}
-                              className="inline-flex items-center gap-1 rounded-full bg-[#111112] px-2.5 py-1 text-[10.5px] font-semibold text-white transition hover:bg-[#27272A]"
+                              className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[10.5px] font-semibold text-white transition ${
+                                isBlack
+                                  ? 'bg-white/15 hover:bg-white/25'
+                                  : 'bg-[#111112] hover:bg-[#27272A]'
+                              }`}
                             >
                               <Download className="h-2.5 w-2.5" />
                               <span>Save .mp3</span>
@@ -455,7 +532,11 @@ export const ClipboardDownloaderCard: React.FC = () => {
                         <button
                           type="button"
                           onClick={() => void startClipboardDownload(job.url)}
-                          className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-black/10 bg-white px-2.5 py-1 text-[10.5px] font-semibold text-[#111112] transition hover:bg-[#111112] hover:text-white"
+                          className={`inline-flex cursor-pointer items-center gap-1 rounded-full border px-2.5 py-1 text-[10.5px] font-semibold transition ${
+                            isBlack
+                              ? 'border-white/15 bg-white/10 text-white hover:bg-[#FF5D0A] hover:border-[#FF5D0A]'
+                              : 'border-black/10 bg-white text-[#111112] hover:bg-[#111112] hover:text-white'
+                          }`}
                         >
                           <RotateCcw className="h-2.5 w-2.5" />
                           <span>{isRemoved ? 'Re-get' : 'Retry'}</span>
@@ -466,7 +547,11 @@ export const ClipboardDownloaderCard: React.FC = () => {
 
                   {/* Real-time Progress Bar */}
                   {isWorking && (
-                    <div className="mt-2 h-[4px] w-full overflow-hidden rounded-full bg-black/[0.07]">
+                    <div
+                      className={`mt-2 h-[4px] w-full overflow-hidden rounded-full ${
+                        isBlack ? 'bg-white/10' : 'bg-black/[0.07]'
+                      }`}
+                    >
                       <div
                         className="h-full rounded-full bg-gradient-to-r from-[#FF5D0A] to-[#FF8A3D] transition-all duration-300"
                         style={{ width: `${pct}%` }}

@@ -275,7 +275,7 @@ export const DynamicIslandBar: React.FC = () => {
           }}
           aria-label="YOUR MUSIC notifications and downloads"
           aria-expanded={notifOpen}
-          className="relative flex h-10 w-10 cursor-pointer items-center justify-center rounded-full border border-black/[0.04] bg-white text-[#18181B] shadow-[0_4px_14px_rgba(0,0,0,0.06)] transition hover:bg-neutral-50 active:scale-95"
+          className="relative flex h-10 w-10 cursor-pointer items-center justify-center rounded-full border border-black/[0.04] bg-white text-[#111112] shadow-[0_4px_14px_rgba(0,0,0,0.06)] transition hover:bg-neutral-50 active:scale-95"
         >
           <Bell className="h-[17px] w-[17px] stroke-[1.85]" />
           {(unreadNotificationsCount > 0 || activeJobsCount > 0) && (

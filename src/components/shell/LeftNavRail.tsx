@@ -87,7 +87,7 @@ export const LeftNavRail: React.FC = () => {
                   : 'Expand navigation labels'
             }
             aria-label={activeTab !== 'deck' ? 'Back to Your Music Deck' : 'Toggle navigation rail'}
-            className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-full text-[#222225] transition hover:bg-white hover:shadow-[0_2px_10px_rgba(0,0,0,0.05)]"
+            className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-full text-[#111112] transition hover:bg-white hover:shadow-[0_2px_10px_rgba(0,0,0,0.05)]"
           >
             <ArrowLeft
               className={`h-[18px] w-[18px] stroke-[1.8] transition-transform duration-200 ${
@@ -116,14 +116,18 @@ export const LeftNavRail: React.FC = () => {
                   } ${
                     isActive
                       ? 'text-white'
-                      : 'border border-black/[0.03] bg-white text-[#222225] shadow-[0_2px_10px_rgba(0,0,0,0.04)] hover:bg-neutral-50 hover:text-black'
+                      : 'border border-black/[0.04] bg-white text-[#111112] shadow-[0_2px_10px_rgba(0,0,0,0.04)] hover:bg-neutral-50'
                   }`}
                 >
                   {isActive && (
                     <motion.span
                       layoutId="left-nav-active-pill"
                       transition={{ type: 'spring', stiffness: 460, damping: 34 }}
-                      className="absolute inset-0 rounded-full bg-[#0F0F10] shadow-[0_8px_20px_rgba(0,0,0,0.18)]"
+                      className={`absolute inset-0 rounded-full shadow-[0_8px_20px_rgba(0,0,0,0.18)] ${
+                        settings.theme === 'black'
+                          ? 'bg-[#FF5D0A] shadow-[0_8px_22px_rgba(255,93,10,0.38)]'
+                          : 'bg-[#0F0F10]'
+                      }`}
                     />
                   )}
 
@@ -134,7 +138,7 @@ export const LeftNavRail: React.FC = () => {
                   {isExpanded && (
                     <span
                       className={`relative z-10 truncate text-[13px] font-medium ${
-                        isActive ? 'text-white' : 'text-[#222225]'
+                        isActive ? 'text-white' : 'text-[#111112]'
                       }`}
                     >
                       {item.label}

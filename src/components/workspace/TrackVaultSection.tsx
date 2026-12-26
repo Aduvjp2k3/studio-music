@@ -20,30 +20,39 @@ import { useStudio } from '../../context/StudioContext';
 import { VAULT_FILTERS } from '../../data/mockData';
 import type { StudioTrack, TrackSourceType } from '../../types/studio';
 
-const SOURCE_BADGE: Record<TrackSourceType, { label: string; className: string }> = {
+const SOURCE_BADGE: Record<
+  TrackSourceType,
+  { label: string; className: string; darkClassName: string }
+> = {
   youtube: {
     label: 'YT MP3',
     className: 'bg-[#FFEBE4] text-[#D94300]',
+    darkClassName: 'bg-[#FF5D0A]/20 text-[#FF884D]',
   },
   soundcloud: {
     label: 'SC MP3',
     className: 'bg-[#FFF1E5] text-[#FF5D0A]',
+    darkClassName: 'bg-[#FF5D0A]/18 text-[#FF9259]',
   },
   direct: {
     label: 'MP3',
     className: 'bg-[#E5F8D4] text-[#2F6F16]',
+    darkClassName: 'bg-emerald-500/18 text-emerald-300',
   },
   upload: {
     label: 'LOCAL',
     className: 'bg-[#EEF2FF] text-[#4338CA]',
+    darkClassName: 'bg-indigo-500/20 text-indigo-300',
   },
   device: {
     label: 'DEVICE',
     className: 'bg-[#FFF2E6] text-[#C84A00]',
+    darkClassName: 'bg-amber-500/18 text-amber-300',
   },
   demo: {
     label: 'DEMO',
     className: 'bg-[#F2F2F5] text-[#52525B]',
+    darkClassName: 'bg-white/10 text-white/70',
   },
 };
 
@@ -79,7 +88,10 @@ export const TrackVaultSection: React.FC = () => {
     isScanningDevice,
     scanDeviceMusic,
     setActiveTab,
+    settings,
   } = useStudio();
+
+  const isBlack = settings.theme === 'black';
 
   const [searchOpen, setSearchOpen] = useState(false);
   const searchInputRef = useRef<HTMLInputElement>(null);
@@ -150,10 +162,18 @@ export const TrackVaultSection: React.FC = () => {
   return (
     <section
       aria-label="Personal track vault"
-      className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-[26px] border border-black/[0.04] bg-white p-3.5 shadow-[0_2px_14px_rgba(17,17,18,0.035)] sm:p-4"
+      className={`flex min-h-0 flex-1 flex-col overflow-hidden rounded-[26px] border p-3.5 transition-colors sm:p-4 ${
+        isBlack
+          ? 'border-white/[0.08] bg-[#111114] shadow-[0_8px_28px_rgba(0,0,0,0.45)]'
+          : 'border-black/[0.04] bg-white shadow-[0_2px_14px_rgba(17,17,18,0.035)]'
+      }`}
     >
       {/* Header + Inline Search + Filter Pills */}
-      <div className="flex shrink-0 flex-col gap-2.5 border-b border-black/[0.05] pb-3">
+      <div
+        className={`flex shrink-0 flex-col gap-2.5 border-b pb-3 ${
+          isBlack ? 'border-white/[0.08]' : 'border-black/[0.05]'
+        }`}
+      >
         <div className="flex items-center justify-between gap-2">
           <div className="flex min-w-0 items-baseline gap-2">
             <h2 className="font-display text-[17px] font-bold leading-none tracking-[-0.025em] text-[#111112]">
@@ -163,9 +183,11 @@ export const TrackVaultSection: React.FC = () => {
               type="button"
               onClick={isFiltered ? resetFilters : undefined}
               title={isFiltered ? 'Reset vault filters' : undefined}
-              className={`truncate text-[12px] text-[#9A9AA0] underline decoration-[#CFCFD5] underline-offset-[3px] transition-colors ${
-                isFiltered ? 'cursor-pointer hover:text-[#FF5D0A]' : 'cursor-default'
-              }`}
+              className={`truncate text-[12px] underline underline-offset-[3px] transition-colors ${
+                isBlack
+                  ? 'text-white/50 decoration-white/25'
+                  : 'text-[#9A9AA0] decoration-[#CFCFD5]'
+              } ${isFiltered ? 'cursor-pointer hover:text-[#FF5D0A]' : 'cursor-default'}`}
             >
               {countLabel}
             </button>
@@ -179,7 +201,11 @@ export const TrackVaultSection: React.FC = () => {
                 onClick={() => void scanDeviceMusic()}
                 aria-label="Scan device for MP3 files"
                 title="Scan device for downloaded MP3s"
-                className="inline-flex h-[30px] shrink-0 cursor-pointer items-center gap-1.5 rounded-full border border-[#FF5D0A]/20 bg-[#FFF3EB] px-2.5 text-[11px] font-semibold text-[#D94A00] transition hover:bg-[#FF5D0A] hover:text-white active:scale-[0.98] disabled:cursor-wait disabled:opacity-75"
+                className={`inline-flex h-[30px] shrink-0 cursor-pointer items-center gap-1.5 rounded-full border px-2.5 text-[11px] font-semibold transition hover:bg-[#FF5D0A] hover:text-white active:scale-[0.98] disabled:cursor-wait disabled:opacity-75 ${
+                  isBlack
+                    ? 'border-[#FF5D0A]/30 bg-[#FF5D0A]/15 text-[#FF8547]'
+                    : 'border-[#FF5D0A]/20 bg-[#FFF3EB] text-[#D94A00]'
+                }`}
               >
                 {isScanningDevice ? (
                   <Loader2 className="h-3 w-3 animate-spin" strokeWidth={2.2} />
@@ -198,9 +224,16 @@ export const TrackVaultSection: React.FC = () => {
                   animate={{ width: 158, opacity: 1 }}
                   exit={{ width: 30, opacity: 0 }}
                   transition={{ duration: 0.16, ease: 'easeOut' }}
-                  className="flex h-[30px] items-center gap-1.5 overflow-hidden rounded-full border border-black/[0.08] bg-[#F7F7F9] px-2.5"
+                  className={`flex h-[30px] items-center gap-1.5 overflow-hidden rounded-full border px-2.5 ${
+                    isBlack
+                      ? 'border-white/10 bg-[#1A1A20]'
+                      : 'border-black/[0.08] bg-[#F7F7F9]'
+                  }`}
                 >
-                  <Search className="h-3 w-3 shrink-0 text-[#76767E]" strokeWidth={2} />
+                  <Search
+                    className={`h-3 w-3 shrink-0 ${isBlack ? 'text-white/50' : 'text-[#76767E]'}`}
+                    strokeWidth={2}
+                  />
                   <input
                     ref={searchInputRef}
                     type="text"
@@ -214,7 +247,11 @@ export const TrackVaultSection: React.FC = () => {
                     }}
                     placeholder="Filter vault…"
                     aria-label="Search tracks in vault"
-                    className="w-full min-w-0 bg-transparent text-[11.5px] text-[#111112] placeholder-[#A1A1AA] outline-none"
+                    className={`w-full min-w-0 bg-transparent text-[11.5px] outline-none ${
+                      isBlack
+                        ? 'text-white placeholder-white/40'
+                        : 'text-[#111112] placeholder-[#A1A1AA]'
+                    }`}
                   />
                   <button
                     type="button"
@@ -223,7 +260,11 @@ export const TrackVaultSection: React.FC = () => {
                       setSearchOpen(false);
                     }}
                     aria-label="Clear vault search"
-                    className="flex h-4 w-4 shrink-0 cursor-pointer items-center justify-center rounded-full text-[#76767E] transition hover:bg-black/[0.06] hover:text-[#111112]"
+                    className={`flex h-4 w-4 shrink-0 cursor-pointer items-center justify-center rounded-full transition ${
+                      isBlack
+                        ? 'text-white/50 hover:bg-white/10 hover:text-white'
+                        : 'text-[#76767E] hover:bg-black/[0.06] hover:text-[#111112]'
+                    }`}
                   >
                     <X className="h-2.5 w-2.5" />
                   </button>
@@ -238,7 +279,11 @@ export const TrackVaultSection: React.FC = () => {
                   onClick={() => setSearchOpen(true)}
                   aria-label="Search vault tracks"
                   title="Search vault"
-                  className="flex h-[30px] w-[30px] cursor-pointer items-center justify-center rounded-full text-[#27272A] transition hover:bg-black/[0.05]"
+                  className={`flex h-[30px] w-[30px] cursor-pointer items-center justify-center rounded-full transition ${
+                    isBlack
+                      ? 'text-white/75 hover:bg-white/10 hover:text-white'
+                      : 'text-[#27272A] hover:bg-black/[0.05]'
+                  }`}
                 >
                   <Search className="h-3.5 w-3.5" strokeWidth={2} />
                 </motion.button>
@@ -250,7 +295,11 @@ export const TrackVaultSection: React.FC = () => {
               onClick={() => setActiveTab('vault')}
               aria-label="Open full MP3 Vault view"
               title="Open full MP3 Vault"
-              className="flex h-[30px] w-[30px] cursor-pointer items-center justify-center rounded-full bg-[#F5F5F7] text-[#27272A] transition hover:bg-[#111112] hover:text-white"
+              className={`flex h-[30px] w-[30px] cursor-pointer items-center justify-center rounded-full transition ${
+                isBlack
+                  ? 'bg-[#1B1B22] text-white/80 hover:bg-[#FF5D0A] hover:text-white'
+                  : 'bg-[#F5F5F7] text-[#27272A] hover:bg-[#111112] hover:text-white'
+              }`}
             >
               <ArrowUpRight className="h-3.5 w-3.5" strokeWidth={2} />
             </button>
@@ -281,15 +330,23 @@ export const TrackVaultSection: React.FC = () => {
                 onClick={() => setVaultFilter(filter)}
                 className={`inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-full px-3 py-[7px] text-[11.5px] leading-none transition-all duration-150 lg:py-[5px] ${
                   active
-                    ? 'bg-[#111112] font-medium text-white shadow-[0_3px_10px_rgba(17,17,18,0.16)]'
-                    : 'bg-[#F5F5F7] font-normal text-[#52525B] hover:bg-[#EBEBEF] hover:text-[#111112]'
+                    ? isBlack
+                      ? 'bg-[#FF5D0A] font-medium text-white shadow-[0_3px_12px_rgba(255,93,10,0.34)]'
+                      : 'bg-[#111112] font-medium text-white shadow-[0_3px_10px_rgba(17,17,18,0.16)]'
+                    : isBlack
+                      ? 'bg-[#1A1A20] font-normal text-white/65 hover:bg-[#23232C] hover:text-white'
+                      : 'bg-[#F5F5F7] font-normal text-[#52525B] hover:bg-[#EBEBEF] hover:text-[#111112]'
                 }`}
               >
                 <span>{filter}</span>
                 {badgeNum !== null && (
                   <span
                     className={`rounded-full px-1.5 py-[1px] text-[9.5px] font-semibold tabular-nums ${
-                      active ? 'bg-white/20 text-white' : 'bg-white text-[#76767E]'
+                      active
+                        ? 'bg-white/20 text-white'
+                        : isBlack
+                          ? 'bg-white/10 text-white/80'
+                          : 'bg-white text-[#76767E]'
                     }`}
                   >
                     {badgeNum}
@@ -317,7 +374,11 @@ export const TrackVaultSection: React.FC = () => {
       <div className="studio-scroll-light -mx-1.5 max-h-[380px] min-h-0 flex-1 space-y-1.5 overflow-y-auto px-1.5 pt-2.5 lg:max-h-none">
         {filteredTracks.length === 0 ? (
           tracks.length === 0 ? (
-            <div className="flex h-full min-h-[190px] flex-col items-center justify-center rounded-[20px] bg-[#0E0E10] px-5 py-6 text-center shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]">
+            <div
+              className={`flex h-full min-h-[190px] flex-col items-center justify-center rounded-[20px] px-5 py-6 text-center shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] ${
+                isBlack ? 'border border-white/[0.07] bg-[#0A0A0D]' : 'bg-[#0E0E10]'
+              }`}
+            >
               <span className="relative flex h-12 w-12 items-center justify-center rounded-full bg-[#17171A] ring-2 ring-[#FF5D0A]/70">
                 <span className="absolute inset-[7px] rounded-full border border-white/10" />
                 <Disc3 className="h-5 w-5 text-[#FF5D0A]" />
@@ -361,8 +422,18 @@ export const TrackVaultSection: React.FC = () => {
               </div>
             </div>
           ) : (
-            <div className="flex h-full min-h-[168px] flex-col items-center justify-center rounded-[20px] border border-dashed border-black/[0.09] bg-[#FAFAFB] px-5 py-6 text-center">
-              <span className="flex h-10 w-10 items-center justify-center rounded-2xl bg-[#FFF2EA] text-[#FF5D0A]">
+            <div
+              className={`flex h-full min-h-[168px] flex-col items-center justify-center rounded-[20px] border border-dashed px-5 py-6 text-center ${
+                isBlack
+                  ? 'border-white/[0.1] bg-[#16161B]'
+                  : 'border-black/[0.09] bg-[#FAFAFB]'
+              }`}
+            >
+              <span
+                className={`flex h-10 w-10 items-center justify-center rounded-2xl ${
+                  isBlack ? 'bg-[#FF5D0A]/15 text-[#FF7A33]' : 'bg-[#FFF2EA] text-[#FF5D0A]'
+                }`}
+              >
                 <Disc3 className="h-5 w-5" />
               </span>
               <p className="mt-2.5 font-display text-[13.5px] font-semibold text-[#111112]">
@@ -394,7 +465,11 @@ export const TrackVaultSection: React.FC = () => {
                   <button
                     type="button"
                     onClick={resetFilters}
-                    className="cursor-pointer rounded-full bg-[#111112] px-3.5 py-1.5 text-[11.5px] font-medium text-white transition hover:bg-[#27272A]"
+                    className={`cursor-pointer rounded-full px-3.5 py-1.5 text-[11.5px] font-medium transition ${
+                      isBlack
+                        ? 'bg-white text-[#0B0B0D] hover:bg-white/90'
+                        : 'bg-[#111112] text-white hover:bg-[#27272A]'
+                    }`}
                   >
                     Show all tracks
                   </button>
@@ -433,12 +508,20 @@ export const TrackVaultSection: React.FC = () => {
                 aria-label={`${isSpinning ? 'Pause' : 'Play'} ${track.title} by ${track.artist}`}
                 className={`group flex cursor-pointer touch-pan-y items-center gap-2 rounded-[17px] p-2 transition-all duration-150 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#FF5D0A] sm:gap-2.5 ${
                   isCurrent
-                    ? 'bg-[#FFF5EF] ring-1 ring-[#FF5D0A]/30 shadow-[0_4px_14px_rgba(255,93,10,0.08)]'
-                    : 'bg-transparent hover:bg-[#F6F6F8]'
+                    ? isBlack
+                      ? 'bg-[#FF5D0A]/12 ring-1 ring-[#FF5D0A]/40 shadow-[0_4px_16px_rgba(255,93,10,0.14)]'
+                      : 'bg-[#FFF5EF] ring-1 ring-[#FF5D0A]/30 shadow-[0_4px_14px_rgba(255,93,10,0.08)]'
+                    : isBlack
+                      ? 'bg-transparent hover:bg-white/[0.05]'
+                      : 'bg-transparent hover:bg-[#F6F6F8]'
                 }`}
               >
                 {/* Cover Art Thumbnail + Live Animated Equalizer Overlay */}
-                <div className="relative h-[44px] w-[44px] shrink-0 overflow-hidden rounded-[12px] bg-[#16161A] ring-1 ring-black/[0.08]">
+                <div
+                  className={`relative h-[44px] w-[44px] shrink-0 overflow-hidden rounded-[12px] bg-[#16161A] ring-1 ${
+                    isBlack ? 'ring-white/10' : 'ring-black/[0.08]'
+                  }`}
+                >
                   <img
                     src={track.coverUrl}
                     alt={track.title}
@@ -479,7 +562,9 @@ export const TrackVaultSection: React.FC = () => {
                       {track.title}
                     </p>
                     <span
-                      className={`shrink-0 rounded-full px-1.5 py-[2px] text-[9px] font-bold uppercase tracking-wider ${sourceMeta.className}`}
+                      className={`shrink-0 rounded-full px-1.5 py-[2px] text-[9px] font-bold uppercase tracking-wider ${
+                        isBlack ? sourceMeta.darkClassName : sourceMeta.className
+                      }`}
                     >
                       {sourceMeta.label}
                     </span>
@@ -489,15 +574,21 @@ export const TrackVaultSection: React.FC = () => {
                     <span className="truncate">{track.artist}</span>
                     {track.folder && (
                       <>
-                        <span className="text-[#C4C4CA]">·</span>
-                        <span className="max-w-[92px] truncate rounded bg-[#F3F3F5] px-1.5 py-[0.5px] text-[10px] font-medium text-[#52525B]">
+                        <span className={isBlack ? 'text-white/25' : 'text-[#C4C4CA]'}>·</span>
+                        <span
+                          className={`max-w-[92px] truncate rounded px-1.5 py-[0.5px] text-[10px] font-medium ${
+                            isBlack
+                              ? 'bg-white/[0.08] text-white/70'
+                              : 'bg-[#F3F3F5] text-[#52525B]'
+                          }`}
+                        >
                           {track.folder}
                         </span>
                       </>
                     )}
-                    <span className="text-[#C4C4CA]">·</span>
+                    <span className={isBlack ? 'text-white/25' : 'text-[#C4C4CA]'}>·</span>
                     <span className="shrink-0 tabular-nums">{track.bpm} BPM</span>
-                    <span className="text-[#C4C4CA]">·</span>
+                    <span className={isBlack ? 'text-white/25' : 'text-[#C4C4CA]'}>·</span>
                     <span className="shrink-0 tabular-nums">{formatDuration(track.duration)}</span>
                   </div>
                 </div>
@@ -529,8 +620,10 @@ export const TrackVaultSection: React.FC = () => {
                     title={track.favorite ? 'Remove from favorites' : 'Add to favorites'}
                     className={`flex h-7 w-7 cursor-pointer items-center justify-center rounded-full transition ${
                       track.favorite
-                        ? 'text-[#FF5D0A] hover:bg-[#FF5D0A]/12'
-                        : 'text-[#B4B4BC] hover:bg-black/[0.05] hover:text-[#111112]'
+                        ? 'text-[#FF5D0A] hover:bg-[#FF5D0A]/15'
+                        : isBlack
+                          ? 'text-white/40 hover:bg-white/10 hover:text-white'
+                          : 'text-[#B4B4BC] hover:bg-black/[0.05] hover:text-[#111112]'
                     }`}
                   >
                     <Heart
@@ -547,7 +640,9 @@ export const TrackVaultSection: React.FC = () => {
                       onClick={(e) => e.stopPropagation()}
                       aria-label={`Download ${track.title} as MP3`}
                       title="Save .mp3"
-                      className="flex h-7 w-7 items-center justify-center rounded-full bg-[#111112] text-white shadow-xs transition hover:scale-105 hover:bg-[#FF5D0A]"
+                      className={`flex h-7 w-7 items-center justify-center rounded-full text-white shadow-xs transition hover:scale-105 hover:bg-[#FF5D0A] ${
+                        isBlack ? 'bg-white/14' : 'bg-[#111112]'
+                      }`}
                     >
                       <Download className="h-3.5 w-3.5" strokeWidth={2.1} />
                     </a>
@@ -562,7 +657,11 @@ export const TrackVaultSection: React.FC = () => {
                     }}
                     aria-label={`Remove ${track.title}`}
                     title="Remove track"
-                    className={`hidden h-7 w-7 cursor-pointer items-center justify-center rounded-full text-[#A1A1AA] transition hover:bg-[#FDE2DD] hover:text-[#C44536] lg:flex ${
+                    className={`hidden h-7 w-7 cursor-pointer items-center justify-center rounded-full transition lg:flex ${
+                      isBlack
+                        ? 'text-white/45 hover:bg-red-500/15 hover:text-red-400'
+                        : 'text-[#A1A1AA] hover:bg-[#FDE2DD] hover:text-[#C44536]'
+                    } ${
                       track.sourceType === 'demo'
                         ? 'opacity-0 focus-visible:opacity-100 group-hover:opacity-100'
                         : 'opacity-80 group-hover:opacity-100'
@@ -578,7 +677,11 @@ export const TrackVaultSection: React.FC = () => {
                     onClick={(e) => openTrackContextMenu(track.id, e)}
                     aria-label={`More actions for ${track.title}`}
                     title="More actions"
-                    className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-full text-[#76767E] transition hover:bg-black/[0.06] hover:text-[#111112] lg:h-7 lg:w-7 lg:text-[#B4B4BC] lg:opacity-0 lg:focus-visible:opacity-100 lg:group-hover:opacity-100"
+                    className={`flex h-9 w-9 cursor-pointer items-center justify-center rounded-full transition lg:h-7 lg:w-7 lg:opacity-0 lg:focus-visible:opacity-100 lg:group-hover:opacity-100 ${
+                      isBlack
+                        ? 'text-white/55 hover:bg-white/10 hover:text-white lg:text-white/45'
+                        : 'text-[#76767E] hover:bg-black/[0.06] hover:text-[#111112] lg:text-[#B4B4BC]'
+                    }`}
                   >
                     <MoreVertical className="h-4 w-4 lg:h-3.5 lg:w-3.5" strokeWidth={2} />
                   </button>

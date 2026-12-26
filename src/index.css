@@ -80,6 +80,101 @@ body {
   background-image: none;
 }
 
+/* ============================================================================
+   OBSIDIAN BLACK THEME (.theme-black)
+   Luxury anodized obsidian matte-black mode preserving glowing Studio Orange
+   ============================================================================ */
+html.theme-black,
+body.theme-black {
+  color-scheme: dark;
+  background-color: #060608;
+  color: #F4F4F6;
+}
+
+.theme-black.studio-canvas {
+  background-color: #060608;
+  background-image:
+    radial-gradient(680px 440px at 94% 6%, rgba(255, 93, 10, 0.11), transparent 68%),
+    radial-gradient(600px 460px at 6% 94%, rgba(255, 93, 10, 0.085), transparent 66%),
+    radial-gradient(500px 320px at 50% 0%, rgba(255, 255, 255, 0.028), transparent 72%);
+  background-attachment: fixed;
+}
+
+.theme-black.studio-canvas-muted {
+  background-color: #060608;
+  background-image: none;
+}
+
+/* Elevate white cards/popovers/buttons to Obsidian #111114 with crisp hairline rims */
+.theme-black .bg-white,
+.theme-black .bg-white\/95,
+.theme-black .bg-white\/90,
+.theme-black .bg-white\/85,
+.theme-black .bg-white\/80 {
+  background-color: #111114;
+  border-color: rgba(255, 255, 255, 0.085);
+}
+
+/* Elevate light-gray pills, badges, and inputs to #1A1A1F */
+.theme-black .bg-\[\#F7F7F8\],
+.theme-black .bg-\[\#F6F6F7\],
+.theme-black .bg-\[\#F5F5F6\],
+.theme-black .bg-\[\#F4F4F5\],
+.theme-black .bg-\[\#F2F2F4\],
+.theme-black .bg-\[\#FAFAFB\],
+.theme-black .bg-neutral-50,
+.theme-black .bg-neutral-100 {
+  background-color: #1A1A1F;
+  border-color: rgba(255, 255, 255, 0.08);
+}
+
+/* Crisp obsidian typography inversion */
+.theme-black .text-\[\#111112\],
+.theme-black .text-\[\#111\],
+.theme-black .text-neutral-900,
+.theme-black .text-neutral-800 {
+  color: #F4F4F6;
+}
+
+.theme-black .text-neutral-700,
+.theme-black .text-neutral-600 {
+  color: #C4C4CC;
+}
+
+.theme-black .text-neutral-500,
+.theme-black .text-\[\#76767E\] {
+  color: #9A9AA6;
+}
+
+/* Replace dark-ink hairline borders with subtle white glass borders */
+.theme-black .border-black\/\[0\.04\],
+.theme-black .border-black\/\[0\.05\],
+.theme-black .border-black\/\[0\.06\],
+.theme-black .border-black\/\[0\.08\],
+.theme-black .border-black\/10,
+.theme-black .border-neutral-200,
+.theme-black .border-neutral-100 {
+  border-color: rgba(255, 255, 255, 0.085);
+}
+
+/* Keep hover states tactile in Obsidian Black */
+.theme-black .hover\:bg-neutral-50:hover,
+.theme-black .hover\:bg-neutral-100:hover,
+.theme-black .hover\:bg-\[\#F7F7F8\]:hover {
+  background-color: #202026;
+}
+
+/* Dark-themed scrollbar for Vault list */
+.theme-black .studio-scroll-light {
+  scrollbar-color: rgba(255, 255, 255, 0.16) transparent;
+}
+.theme-black .studio-scroll-light::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.16);
+}
+.theme-black .studio-scroll-light::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.28);
+}
+
 /* Anodized matte-black hardware chassis surface for the Turntable Console */
 .studio-hardware-chassis {
   background:

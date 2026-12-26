@@ -170,6 +170,7 @@ class StudioDspAudioEngine {
   private convolver: ConvolverNode | null = null;
   private crackleGain: GainNode | null = null;
   private crackleSource: AudioBufferSourceNode | null = null;
+  private boostGain: GainNode | null = null;
   private masterGain: GainNode | null = null;
   private analyser: AnalyserNode | null = null;
   private analyserL: AnalyserNode | null = null;
@@ -308,13 +309,16 @@ class StudioDspAudioEngine {
         this.convolver = ctx.createConvolver();
         this.convolver.buffer = createStudioReverbImpulse(ctx, 2.4, 2.65);
 
-        // Dynamics glue compressor + Master Gain
+        // Volume Boost stage (100%..300%) -> Brickwall anti-clip limiter -> Master Gain
+        this.boostGain = ctx.createGain();
+        this.boostGain.gain.value = 1.0;
+
         const compressor = ctx.createDynamicsCompressor();
-        compressor.threshold.value = -12;
-        compressor.knee.value = 18;
-        compressor.ratio.value = 3.6;
-        compressor.attack.value = 0.005;
-        compressor.release.value = 0.14;
+        compressor.threshold.value = -2;
+        compressor.knee.value = 6;
+        compressor.ratio.value = 12;
+        compressor.attack.value = 0.003;
+        compressor.release.value = 0.15;
 
         this.masterGain = ctx.createGain();
 
@@ -344,8 +348,8 @@ class StudioDspAudioEngine {
         this.tapeShaper.connect(this.convolver);
         this.convolver.connect(this.wetGain);
 
-        this.dryGain.connect(compressor);
-        this.wetGain.connect(compressor);
+        this.dryGain.connect(this.boostGain);
+        this.wetGain.connect(this.boostGain);
 
         // Vinyl crackle loop routed gently into master bus
         const crackleFilter = ctx.createBiquadFilter();
@@ -361,9 +365,10 @@ class StudioDspAudioEngine {
         this.crackleSource.loop = true;
         this.crackleSource.connect(crackleFilter);
         crackleFilter.connect(this.crackleGain);
-        this.crackleGain.connect(compressor);
+        this.crackleGain.connect(this.boostGain);
         this.crackleSource.start();
 
+        this.boostGain.connect(compressor);
         compressor.connect(this.masterGain);
         this.masterGain.connect(this.analyser);
         this.analyser.connect(ctx.destination);
@@ -442,6 +447,10 @@ class StudioDspAudioEngine {
       const r = Math.max(0, Math.min(1, this.dsp.reverb));
       this.dryGain.gain.setTargetAtTime(1 - r * 0.42, now, 0.03);
       this.wetGain.gain.setTargetAtTime(r * 0.92, now, 0.03);
+    }
+    if (this.boostGain) {
+      const boostFactor = Math.max(1.0, Math.min(3.0, (this.dsp.boost || 100) / 100));
+      this.boostGain.gain.setTargetAtTime(boostFactor, now, 0.025);
     }
     this.applyCrackleGain();
   }

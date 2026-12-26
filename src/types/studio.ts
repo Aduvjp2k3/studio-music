@@ -14,6 +14,7 @@ export type DspPresetName =
   | 'Club Bass'
   | 'Lo-Fi Tape'
   | 'Vocal Air'
+  | 'Max Boost'
   | 'Custom';
 
 export interface StudioTrack {
@@ -104,6 +105,8 @@ export interface DspSettings {
   speed: number;
   /** Subtle analog vinyl crackle generator */
   vinylCrackle: boolean;
+  /** Volume boost percentage (100 to 300) routed through brickwall anti-clip limiter */
+  boost: number;
   /** Current preset name */
   preset: DspPresetName;
 }
@@ -171,4 +174,6 @@ export interface StudioSettings {
   navExpanded: boolean;
   /** Optional companion MP3 server base URL (e.g. https://my-studio-api.example.com). Blank uses same-origin /api. */
   apiBaseUrl: string;
+  /** UI color theme: Light Studio or Obsidian Black */
+  theme: 'light' | 'black';
 }

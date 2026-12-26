@@ -75,9 +75,13 @@ export default function App() {
     menuTrack && currentTrack?.id === menuTrack.id && isPlaying,
   );
 
+  const isBlackTheme = settings.theme === 'black';
+
   return (
     <div
-      className={`min-h-[100dvh] w-full text-[#111112] transition-colors duration-300 ${
+      className={`min-h-[100dvh] w-full transition-colors duration-300 ${
+        isBlackTheme ? 'theme-black text-[#F4F4F6]' : 'text-[#111112]'
+      } ${
         isDeck ? 'lg:h-screen lg:overflow-hidden' : ''
       } ${settings.ambientGlow ? 'studio-canvas' : 'studio-canvas-muted'}`}
     >

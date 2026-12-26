@@ -29,6 +29,7 @@ export const DSP_PRESET_ORDER: Exclude<DspPresetName, 'Custom'>[] = [
   'Club Bass',
   'Lo-Fi Tape',
   'Vocal Air',
+  'Max Boost',
 ];
 
 export const DSP_PRESETS: Record<Exclude<DspPresetName, 'Custom'>, DspSettings> = {
@@ -40,6 +41,7 @@ export const DSP_PRESETS: Record<Exclude<DspPresetName, 'Custom'>, DspSettings> 
     warmth: 0.16,
     speed: 1.0,
     vinylCrackle: false,
+    boost: 100,
     preset: 'Original',
   },
   'Slowed + Reverb': {
@@ -50,6 +52,7 @@ export const DSP_PRESETS: Record<Exclude<DspPresetName, 'Custom'>, DspSettings> 
     warmth: 0.5,
     speed: 0.82,
     vinylCrackle: false,
+    boost: 115,
     preset: 'Slowed + Reverb',
   },
   'Club Bass': {
@@ -60,6 +63,7 @@ export const DSP_PRESETS: Record<Exclude<DspPresetName, 'Custom'>, DspSettings> 
     warmth: 0.28,
     speed: 1.04,
     vinylCrackle: false,
+    boost: 175,
     preset: 'Club Bass',
   },
   'Lo-Fi Tape': {
@@ -70,6 +74,7 @@ export const DSP_PRESETS: Record<Exclude<DspPresetName, 'Custom'>, DspSettings> 
     warmth: 0.78,
     speed: 0.94,
     vinylCrackle: true,
+    boost: 110,
     preset: 'Lo-Fi Tape',
   },
   'Vocal Air': {
@@ -80,7 +85,19 @@ export const DSP_PRESETS: Record<Exclude<DspPresetName, 'Custom'>, DspSettings> 
     warmth: 0.1,
     speed: 1.0,
     vinylCrackle: false,
+    boost: 120,
     preset: 'Vocal Air',
+  },
+  'Max Boost': {
+    low: 4.0,
+    mid: 1.0,
+    high: 3.0,
+    reverb: 0.08,
+    warmth: 0.1,
+    speed: 1.0,
+    vinylCrackle: false,
+    boost: 240,
+    preset: 'Max Boost',
   },
 };
 
@@ -151,4 +168,5 @@ export const DEFAULT_SETTINGS: StudioSettings = {
   autoPlayDownloaded: true,
   navExpanded: false,
   apiBaseUrl: '',
+  theme: 'light',
 };

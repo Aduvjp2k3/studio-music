@@ -7,8 +7,10 @@ import {
   FolderSearch,
   Loader2,
   Maximize2,
+  Moon,
   Plus,
   Smartphone,
+  Sun,
   Upload,
 } from 'lucide-react';
 import { useStudio } from '../../context/StudioContext';
@@ -30,6 +32,8 @@ export const StudioHeader: React.FC = () => {
     triggerInstallPwa,
     isScanningDevice,
     scanDeviceMusic,
+    settings,
+    toggleTheme,
   } = useStudio();
 
   const [menuOpen, setMenuOpen] = useState(false);
@@ -157,8 +161,24 @@ export const StudioHeader: React.FC = () => {
           </span>
         </button>
 
-        {/* Black "+ Paste MP3 ⌄" Capsule Dropdown Button */}
-        <div ref={dropdownRef} className="relative z-30">
+        {/* Right side of top row on mobile (< lg): 1-tap Theme Toggle + Paste MP3 Dropdown */}
+        <div className="flex items-center gap-2 sm:gap-2.5">
+          <button
+            type="button"
+            onClick={toggleTheme}
+            title={settings.theme === 'black' ? 'Switch to Light Studio theme' : 'Switch to Obsidian Black theme'}
+            aria-label={settings.theme === 'black' ? 'Switch to Light theme' : 'Switch to Obsidian Black theme'}
+            className="flex h-[40px] w-[40px] shrink-0 cursor-pointer items-center justify-center rounded-full border border-black/[0.06] bg-white text-[#111112] shadow-[0_2px_10px_rgba(0,0,0,0.05)] transition hover:bg-neutral-50 active:scale-95 sm:h-[44px] sm:w-[44px] lg:hidden"
+          >
+            {settings.theme === 'black' ? (
+              <Sun className="h-[17px] w-[17px] text-[#FF7A33]" />
+            ) : (
+              <Moon className="h-[16px] w-[16px]" />
+            )}
+          </button>
+
+          {/* Black "+ Paste MP3 ⌄" Capsule Dropdown Button */}
+          <div ref={dropdownRef} className="relative z-30">
           <button
             type="button"
             onClick={() => setMenuOpen((o) => !o)}
@@ -327,7 +347,8 @@ export const StudioHeader: React.FC = () => {
                 )}
               </motion.div>
             )}
-          </AnimatePresence>
+            </AnimatePresence>
+          </div>
         </div>
 
         {/* Clean Install App Pill (visible on md+ when not running in installed standalone PWA) */}
@@ -409,12 +430,14 @@ export const StudioHeader: React.FC = () => {
             </span>
             <span
               className={`inline-flex max-w-full items-center truncate rounded-full px-1.5 py-[1.5px] text-[9.5px] font-semibold leading-tight whitespace-nowrap sm:order-3 sm:ml-1.5 sm:self-start sm:-mt-1 sm:px-2 sm:py-[2px] sm:text-[10.5px] ${
-                dsp.preset !== 'Original'
+                dsp.preset !== 'Original' || dsp.boost > 100
                   ? 'bg-[#FFF0E8] text-[#FF5D0A]'
-                  : 'bg-[#EBEBED] text-[#52525B]'
+                  : settings.theme === 'black'
+                    ? 'bg-white/10 text-white/75'
+                    : 'bg-[#EBEBED] text-[#52525B]'
               }`}
             >
-              {dsp.preset}
+              {dsp.boost > 100 && dsp.preset === 'Custom' ? `Boost ${dsp.boost}%` : dsp.preset}
             </span>
           </div>
           <span className="mt-1 text-[11px] font-normal text-[#8E8E96] transition group-hover:text-[#52525B] sm:order-2 sm:mt-0 sm:ml-2 sm:pb-[3px] sm:text-[13px]">

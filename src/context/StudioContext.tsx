@@ -51,6 +51,12 @@ import {
   RELEASES_LATEST_URL,
   fetchLatestRelease,
 } from '../utils/appUpdater';
+import {
+  setNativeStatusBarTheme,
+  stopNativeMediaService,
+  subscribeNativeMediaActions,
+  updateNativeMediaState,
+} from '../utils/nativeMediaSession';
 
 const SETTINGS_STORAGE_KEY = 'studio.settings.v1';
 const DEVICE_TRACKS_STORAGE_KEY = 'studio.deviceTracks.v1';
@@ -118,6 +124,7 @@ function loadStoredSettings(): StudioSettings {
       ...parsed,
       userAvatar: DEFAULT_SETTINGS.userAvatar,
       apiBaseUrl: typeof parsed.apiBaseUrl === 'string' ? parsed.apiBaseUrl : '',
+      theme: parsed.theme === 'black' ? 'black' : 'light',
     };
   } catch {
     return DEFAULT_SETTINGS;
@@ -274,6 +281,7 @@ export interface StudioContextValue {
   markNotificationRead: (id: string) => void;
   settings: StudioSettings;
   updateSettings: (patch: Partial<StudioSettings>) => void;
+  toggleTheme: () => void;
   toasts: ToastMessage[];
   pushToast: (text: string, type?: ToastMessage['type']) => void;
   dismissToast: (id: string) => void;
@@ -451,6 +459,7 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   // Refs for clean async callbacks / polling cleanup
   const pollTimersRef = useRef<Map<string, number>>(new Map());
   const lastMediaPosSyncRef = useRef<number>(0);
+  const lastNativeMediaSyncRef = useRef<number>(0);
   const tracksRef = useRef<StudioTrack[]>(tracks);
   const currentTrackIdRef = useRef<string | null>(currentTrackId);
   const repeatModeRef = useRef<RepeatMode>(repeatMode);
@@ -893,6 +902,76 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       // Ignore transient position state errors
     }
   }, [currentTrack, currentTime, duration, isPlaying, dsp.speed]);
+
+  // Sync Obsidian Black / Light Studio theme to document root, <meta theme-color>, and Android status bar
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    const isBlack = settings.theme === 'black';
+    document.documentElement.classList.toggle('theme-black', isBlack);
+    document.body.classList.toggle('theme-black', isBlack);
+    const metaTheme = document.querySelector('meta[name="theme-color"]');
+    if (metaTheme) {
+      metaTheme.setAttribute('content', isBlack ? '#060608' : '#F7F7F8');
+    }
+    void setNativeStatusBarTheme(settings.theme);
+  }, [settings.theme]);
+
+  // Native Android ForegroundService + System Dynamic Island / Lock Screen MediaSession sync
+  useEffect(() => {
+    if (!currentTrack) {
+      void stopNativeMediaService();
+      return;
+    }
+
+    const now = performance.now();
+    if (isPlaying && now - lastNativeMediaSyncRef.current < 1200) return;
+    lastNativeMediaSyncRef.current = now;
+
+    void updateNativeMediaState({
+      title: currentTrack.title,
+      artist: currentTrack.artist,
+      album: currentTrack.album || 'YOUR MUSIC',
+      durationSec: Math.max(1, Number.isFinite(duration) ? duration : currentTrack.duration || 180),
+      positionSec: Math.max(0, Number.isFinite(currentTime) ? currentTime : 0),
+      isPlaying,
+      playbackRate: Math.max(0.55, Math.min(1.45, dsp.speed)),
+    });
+  }, [currentTrack, isPlaying, duration, currentTime, dsp.speed]);
+
+  // Two-way Native Android notification / System Dynamic Island button actions -> JS audioEngine
+  useEffect(() => {
+    let cleanup = () => {};
+    void subscribeNativeMediaActions((evt) => {
+      switch (evt.action) {
+        case 'play':
+          if (tracksRef.current.length > 0) audioEngine.play();
+          break;
+        case 'pause':
+          audioEngine.pause();
+          break;
+        case 'toggle':
+          if (tracksRef.current.length > 0) audioEngine.togglePlay();
+          break;
+        case 'next':
+          playNext();
+          break;
+        case 'prev':
+          playPrev();
+          break;
+        case 'seek':
+          if (typeof evt.positionSec === 'number' && Number.isFinite(evt.positionSec)) {
+            audioEngine.seek(evt.positionSec);
+          }
+          break;
+        case 'stop':
+          audioEngine.stop();
+          break;
+      }
+    }).then((unsub) => {
+      cleanup = unsub;
+    });
+    return () => cleanup();
+  }, [playNext, playPrev]);
 
   // Fetch backend health & persisted MP3 tracks (respects settings.apiBaseUrl)
   const refreshBackend = useCallback(async (baseOverride?: string): Promise<BackendHealth> => {
@@ -1730,6 +1809,15 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     });
   }, []);
 
+  const toggleTheme = useCallback(() => {
+    setSettings((prev) => {
+      const nextTheme: 'light' | 'black' = prev.theme === 'black' ? 'light' : 'black';
+      const next = { ...prev, theme: nextTheme };
+      saveStoredSettings(next);
+      return next;
+    });
+  }, []);
+
   const value: StudioContextValue = {
     activeTab,
     setActiveTab,
@@ -1809,6 +1897,7 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     markNotificationRead,
     settings,
     updateSettings,
+    toggleTheme,
     toasts,
     pushToast,
     dismissToast,

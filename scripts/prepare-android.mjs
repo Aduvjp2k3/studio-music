@@ -25,18 +25,34 @@ function patchAndroidManifest() {
 
   let xml = fs.readFileSync(manifestPath, 'utf8');
 
-  const permissionsToAdd = [];
-  if (!xml.includes('android.permission.INTERNET')) {
-    permissionsToAdd.push('    <uses-permission android:name="android.permission.INTERNET" />');
-  }
-  if (!xml.includes('android.permission.READ_MEDIA_AUDIO')) {
-    permissionsToAdd.push('    <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />');
-  }
-  if (!xml.includes('android.permission.READ_EXTERNAL_STORAGE')) {
-    permissionsToAdd.push(
+  const requiredPermissions = [
+    ['android.permission.INTERNET', '    <uses-permission android:name="android.permission.INTERNET" />'],
+    ['android.permission.READ_MEDIA_AUDIO', '    <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />'],
+    [
+      'android.permission.READ_EXTERNAL_STORAGE',
       '    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />',
-    );
-  }
+    ],
+    [
+      'android.permission.FOREGROUND_SERVICE"',
+      '    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />',
+    ],
+    [
+      'android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK',
+      '    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />',
+    ],
+    [
+      'android.permission.POST_NOTIFICATIONS',
+      '    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />',
+    ],
+    [
+      'android.permission.WAKE_LOCK',
+      '    <uses-permission android:name="android.permission.WAKE_LOCK" />',
+    ],
+  ];
+
+  const permissionsToAdd = requiredPermissions
+    .filter(([marker]) => !xml.includes(marker))
+    .map(([, tag]) => tag);
 
   if (permissionsToAdd.length > 0) {
     xml = xml.replace(
@@ -52,9 +68,18 @@ function patchAndroidManifest() {
     );
   }
 
+  if (!xml.includes('android:name=".MediaPlaybackService"')) {
+    const serviceDecl =
+      '\n        <service\n' +
+      '            android:name=".MediaPlaybackService"\n' +
+      '            android:exported="false"\n' +
+      '            android:foregroundServiceType="mediaPlayback" />\n';
+    xml = xml.replace('</application>', `${serviceDecl}    </application>`);
+  }
+
   fs.writeFileSync(manifestPath, xml, 'utf8');
   console.log(
-    '[prepare-android] Patched AndroidManifest.xml (INTERNET + READ_MEDIA_AUDIO + READ_EXTERNAL_STORAGE<=32 + usesCleartextTraffic)',
+    '[prepare-android] Patched AndroidManifest.xml (Audio, ForegroundService mediaPlayback, PostNotifications, WakeLock, MediaPlaybackService)',
   );
 }
 
@@ -122,7 +147,7 @@ function patchBuildGradle() {
   }
 
   const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
-  const versionName = String(pkg.version || '1.1.0').trim();
+  const versionName = String(pkg.version || '1.2.0').trim();
   const parsedCode = Number(process.env.ANDROID_VERSION_CODE);
   const versionCode = Number.isFinite(parsedCode) && parsedCode >= 1 ? Math.floor(parsedCode) : 2;
 
@@ -419,7 +444,483 @@ public class DeviceMusicPlugin extends Plugin {
 `;
 
   fs.writeFileSync(pluginPath, pluginJava, 'utf8');
-  console.log('[prepare-android] Generated DeviceMusicPlugin.java (MediaStore scanner + ContentResolver fallback)');
+  console.log('[prepare-android] Generated DeviceMusicPlugin.java');
+}
+
+function patchMediaPlaybackService() {
+  fs.mkdirSync(JAVA_PKG_DIR, { recursive: true });
+  const servicePath = path.join(JAVA_PKG_DIR, 'MediaPlaybackService.java');
+
+  const serviceJava = `package com.aduvjp2k3.yourmusic;
+
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.app.Service;
+import android.content.Intent;
+import android.content.pm.ServiceInfo;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.media.MediaMetadata;
+import android.media.session.MediaSession;
+import android.media.session.PlaybackState;
+import android.os.Build;
+import android.os.IBinder;
+import android.os.PowerManager;
+
+public class MediaPlaybackService extends Service {
+    public static final String CHANNEL_ID = "your_music_playback";
+    public static final int NOTIFICATION_ID = 1001;
+
+    public static final String ACTION_UPDATE = "com.aduvjp2k3.yourmusic.ACTION_UPDATE";
+    public static final String ACTION_PREV = "com.aduvjp2k3.yourmusic.ACTION_PREV";
+    public static final String ACTION_TOGGLE = "com.aduvjp2k3.yourmusic.ACTION_TOGGLE";
+    public static final String ACTION_NEXT = "com.aduvjp2k3.yourmusic.ACTION_NEXT";
+    public static final String ACTION_STOP = "com.aduvjp2k3.yourmusic.ACTION_STOP";
+
+    public static final String EXTRA_TITLE = "title";
+    public static final String EXTRA_ARTIST = "artist";
+    public static final String EXTRA_ALBUM = "album";
+    public static final String EXTRA_DURATION_MS = "durationMs";
+    public static final String EXTRA_POSITION_MS = "positionMs";
+    public static final String EXTRA_IS_PLAYING = "isPlaying";
+    public static final String EXTRA_SPEED = "speed";
+
+    private static volatile boolean playingActive = false;
+
+    private MediaSession mediaSession;
+    private PowerManager.WakeLock wakeLock;
+    private Bitmap defaultArtwork;
+
+    private String currentTitle = "YOUR MUSIC";
+    private String currentArtist = "Personal Music Player";
+    private String currentAlbum = "YOUR MUSIC";
+    private long currentDurationMs = 180000L;
+    private long currentPositionMs = 0L;
+    private boolean currentIsPlaying = false;
+    private float currentSpeed = 1.0f;
+
+    public static boolean isPlayingActive() {
+        return playingActive;
+    }
+
+    @Override
+    public void onCreate() {
+        super.onCreate();
+        createNotificationChannel();
+        defaultArtwork = BitmapFactory.decodeResource(getResources(), R.mipmap.ic_launcher);
+
+        mediaSession = new MediaSession(this, "YourMusicMediaSession");
+        mediaSession.setCallback(new MediaSession.Callback() {
+            @Override
+            public void onPlay() {
+                NativeMediaSessionPlugin.dispatchMediaAction("play", -1);
+            }
+
+            @Override
+            public void onPause() {
+                NativeMediaSessionPlugin.dispatchMediaAction("pause", -1);
+            }
+
+            @Override
+            public void onSkipToNext() {
+                NativeMediaSessionPlugin.dispatchMediaAction("next", -1);
+            }
+
+            @Override
+            public void onSkipToPrevious() {
+                NativeMediaSessionPlugin.dispatchMediaAction("prev", -1);
+            }
+
+            @Override
+            public void onSeekTo(long pos) {
+                NativeMediaSessionPlugin.dispatchMediaAction("seek", pos / 1000.0);
+            }
+
+            @Override
+            public void onStop() {
+                NativeMediaSessionPlugin.dispatchMediaAction("stop", -1);
+                stopSelf();
+            }
+        });
+        mediaSession.setActive(true);
+
+        try {
+            PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
+            if (pm != null) {
+                wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "YourMusic::MediaPlaybackWakeLock");
+                wakeLock.setReferenceCounted(false);
+            }
+        } catch (Exception ignored) {
+            // WakeLock is optional
+        }
+    }
+
+    private void createNotificationChannel() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            NotificationChannel channel = new NotificationChannel(
+                CHANNEL_ID,
+                "YOUR MUSIC Playback",
+                NotificationManager.IMPORTANCE_LOW
+            );
+            channel.setDescription("Live background playback controls & System Dynamic Island media capsule");
+            channel.setShowBadge(false);
+            channel.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
+            NotificationManager nm = getSystemService(NotificationManager.class);
+            if (nm != null) {
+                nm.createNotificationChannel(channel);
+            }
+        }
+    }
+
+    private PendingIntent buildActionPendingIntent(String action, int reqCode) {
+        Intent intent = new Intent(this, MediaPlaybackService.class);
+        intent.setAction(action);
+        int flags = PendingIntent.FLAG_UPDATE_CURRENT;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            flags |= PendingIntent.FLAG_IMMUTABLE;
+        }
+        return PendingIntent.getService(this, reqCode, intent, flags);
+    }
+
+    private PendingIntent buildContentPendingIntent() {
+        Intent openIntent = new Intent(this, MainActivity.class);
+        openIntent.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        int flags = PendingIntent.FLAG_UPDATE_CURRENT;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            flags |= PendingIntent.FLAG_IMMUTABLE;
+        }
+        return PendingIntent.getActivity(this, 100, openIntent, flags);
+    }
+
+    private void syncMediaSessionAndNotification() {
+        playingActive = currentIsPlaying;
+
+        if (wakeLock != null) {
+            try {
+                if (currentIsPlaying && !wakeLock.isHeld()) {
+                    wakeLock.acquire(4 * 60 * 60 * 1000L);
+                } else if (!currentIsPlaying && wakeLock.isHeld()) {
+                    wakeLock.release();
+                }
+            } catch (Exception ignored) {
+            }
+        }
+
+        if (mediaSession != null) {
+            MediaMetadata.Builder meta = new MediaMetadata.Builder()
+                .putString(MediaMetadata.METADATA_KEY_TITLE, currentTitle)
+                .putString(MediaMetadata.METADATA_KEY_ARTIST, currentArtist)
+                .putString(MediaMetadata.METADATA_KEY_ALBUM, currentAlbum)
+                .putLong(MediaMetadata.METADATA_KEY_DURATION, Math.max(1000L, currentDurationMs));
+
+            if (defaultArtwork != null) {
+                meta.putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART, defaultArtwork);
+                meta.putBitmap(MediaMetadata.METADATA_KEY_ART, defaultArtwork);
+            }
+            mediaSession.setMetadata(meta.build());
+
+            long actions = PlaybackState.ACTION_PLAY
+                | PlaybackState.ACTION_PAUSE
+                | PlaybackState.ACTION_PLAY_PAUSE
+                | PlaybackState.ACTION_SKIP_TO_PREVIOUS
+                | PlaybackState.ACTION_SKIP_TO_NEXT
+                | PlaybackState.ACTION_SEEK_TO
+                | PlaybackState.ACTION_STOP;
+
+            PlaybackState state = new PlaybackState.Builder()
+                .setActions(actions)
+                .setState(
+                    currentIsPlaying ? PlaybackState.STATE_PLAYING : PlaybackState.STATE_PAUSED,
+                    Math.max(0L, currentPositionMs),
+                    currentIsPlaying ? currentSpeed : 0f
+                )
+                .build();
+            mediaSession.setPlaybackState(state);
+        }
+
+        Notification.Builder builder = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+            ? new Notification.Builder(this, CHANNEL_ID)
+            : new Notification.Builder(this);
+
+        Notification.Action prevAction = new Notification.Action.Builder(
+            android.R.drawable.ic_media_previous,
+            "Previous",
+            buildActionPendingIntent(ACTION_PREV, 1)
+        ).build();
+
+        Notification.Action playPauseAction = new Notification.Action.Builder(
+            currentIsPlaying ? android.R.drawable.ic_media_pause : android.R.drawable.ic_media_play,
+            currentIsPlaying ? "Pause" : "Play",
+            buildActionPendingIntent(ACTION_TOGGLE, 2)
+        ).build();
+
+        Notification.Action nextAction = new Notification.Action.Builder(
+            android.R.drawable.ic_media_next,
+            "Next",
+            buildActionPendingIntent(ACTION_NEXT, 3)
+        ).build();
+
+        Notification.MediaStyle mediaStyle = new Notification.MediaStyle()
+            .setShowActionsInCompactView(0, 1, 2);
+        if (mediaSession != null) {
+            mediaStyle.setMediaSession(mediaSession.getSessionToken());
+        }
+
+        builder
+            .setSmallIcon(R.mipmap.ic_launcher)
+            .setLargeIcon(defaultArtwork)
+            .setContentTitle(currentTitle)
+            .setContentText(currentArtist)
+            .setSubText(currentAlbum)
+            .setContentIntent(buildContentPendingIntent())
+            .setVisibility(Notification.VISIBILITY_PUBLIC)
+            .setOngoing(currentIsPlaying)
+            .setOnlyAlertOnce(true)
+            .addAction(prevAction)
+            .addAction(playPauseAction)
+            .addAction(nextAction)
+            .setStyle(mediaStyle);
+
+        Notification notification = builder.build();
+
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                startForeground(
+                    NOTIFICATION_ID,
+                    notification,
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
+                );
+            } else {
+                startForeground(NOTIFICATION_ID, notification);
+            }
+        } catch (Exception ignored) {
+            NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+            if (nm != null) {
+                nm.notify(NOTIFICATION_ID, notification);
+            }
+        }
+    }
+
+    @Override
+    public int onStartCommand(Intent intent, int flags, int startId) {
+        if (intent == null) {
+            return START_NOT_STICKY;
+        }
+
+        String action = intent.getAction();
+        if (ACTION_PREV.equals(action)) {
+            NativeMediaSessionPlugin.dispatchMediaAction("prev", -1);
+            return START_STICKY;
+        }
+        if (ACTION_TOGGLE.equals(action)) {
+            NativeMediaSessionPlugin.dispatchMediaAction("toggle", -1);
+            return START_STICKY;
+        }
+        if (ACTION_NEXT.equals(action)) {
+            NativeMediaSessionPlugin.dispatchMediaAction("next", -1);
+            return START_STICKY;
+        }
+        if (ACTION_STOP.equals(action)) {
+            playingActive = false;
+            stopForeground(true);
+            stopSelf();
+            return START_NOT_STICKY;
+        }
+
+        if (intent.hasExtra(EXTRA_TITLE)) {
+            String t = intent.getStringExtra(EXTRA_TITLE);
+            if (t != null && !t.trim().isEmpty()) currentTitle = t;
+        }
+        if (intent.hasExtra(EXTRA_ARTIST)) {
+            String a = intent.getStringExtra(EXTRA_ARTIST);
+            if (a != null && !a.trim().isEmpty()) currentArtist = a;
+        }
+        if (intent.hasExtra(EXTRA_ALBUM)) {
+            String al = intent.getStringExtra(EXTRA_ALBUM);
+            if (al != null && !al.trim().isEmpty()) currentAlbum = al;
+        }
+        currentDurationMs = intent.getLongExtra(EXTRA_DURATION_MS, currentDurationMs);
+        currentPositionMs = intent.getLongExtra(EXTRA_POSITION_MS, currentPositionMs);
+        currentIsPlaying = intent.getBooleanExtra(EXTRA_IS_PLAYING, currentIsPlaying);
+        currentSpeed = intent.getFloatExtra(EXTRA_SPEED, currentSpeed);
+
+        syncMediaSessionAndNotification();
+        return START_STICKY;
+    }
+
+    @Override
+    public void onDestroy() {
+        playingActive = false;
+        if (wakeLock != null && wakeLock.isHeld()) {
+            try {
+                wakeLock.release();
+            } catch (Exception ignored) {
+            }
+        }
+        if (mediaSession != null) {
+            mediaSession.setActive(false);
+            mediaSession.release();
+            mediaSession = null;
+        }
+        super.onDestroy();
+    }
+
+    @Override
+    public IBinder onBind(Intent intent) {
+        return null;
+    }
+}
+`;
+
+  fs.writeFileSync(servicePath, serviceJava, 'utf8');
+  console.log('[prepare-android] Generated MediaPlaybackService.java (ForegroundService + MediaSession + MediaStyle)');
+}
+
+function patchNativeMediaSessionPlugin() {
+  fs.mkdirSync(JAVA_PKG_DIR, { recursive: true });
+  const pluginPath = path.join(JAVA_PKG_DIR, 'NativeMediaSessionPlugin.java');
+
+  const pluginJava = `package com.aduvjp2k3.yourmusic;
+
+import android.Manifest;
+import android.content.Intent;
+import android.graphics.Color;
+import android.os.Build;
+import android.view.View;
+import android.view.Window;
+import androidx.core.content.ContextCompat;
+import androidx.core.view.WindowCompat;
+import androidx.core.view.WindowInsetsControllerCompat;
+import com.getcapacitor.JSObject;
+import com.getcapacitor.PermissionState;
+import com.getcapacitor.Plugin;
+import com.getcapacitor.PluginCall;
+import com.getcapacitor.PluginMethod;
+import com.getcapacitor.annotation.CapacitorPlugin;
+import com.getcapacitor.annotation.Permission;
+import com.getcapacitor.annotation.PermissionCallback;
+import java.lang.ref.WeakReference;
+
+@CapacitorPlugin(
+    name = "NativeMediaSession",
+    permissions = {
+        @Permission(
+            alias = "notifications",
+            strings = { Manifest.permission.POST_NOTIFICATIONS }
+        )
+    }
+)
+public class NativeMediaSessionPlugin extends Plugin {
+    private static WeakReference<NativeMediaSessionPlugin> activeInstance = new WeakReference<>(null);
+    private boolean askedNotificationPermission = false;
+
+    @Override
+    public void load() {
+        super.load();
+        activeInstance = new WeakReference<>(this);
+    }
+
+    public static void dispatchMediaAction(String action, double positionSec) {
+        NativeMediaSessionPlugin plugin = activeInstance.get();
+        if (plugin == null) return;
+        JSObject data = new JSObject();
+        data.put("action", action);
+        if (positionSec >= 0) {
+            data.put("positionSec", positionSec);
+        }
+        plugin.notifyListeners("mediaAction", data);
+    }
+
+    @PluginMethod
+    public void updateState(PluginCall call) {
+        if (
+            Build.VERSION.SDK_INT >= 33
+            && !askedNotificationPermission
+            && getPermissionState("notifications") != PermissionState.GRANTED
+        ) {
+            askedNotificationPermission = true;
+            requestPermissionForAlias("notifications", call, "notificationPermissionCallback");
+            return;
+        }
+        sendUpdateToService(call);
+    }
+
+    @PermissionCallback
+    private void notificationPermissionCallback(PluginCall call) {
+        sendUpdateToService(call);
+    }
+
+    private void sendUpdateToService(PluginCall call) {
+        try {
+            Intent intent = new Intent(getContext(), MediaPlaybackService.class);
+            intent.setAction(MediaPlaybackService.ACTION_UPDATE);
+            intent.putExtra(MediaPlaybackService.EXTRA_TITLE, call.getString("title", "YOUR MUSIC"));
+            intent.putExtra(MediaPlaybackService.EXTRA_ARTIST, call.getString("artist", "Personal Music Player"));
+            intent.putExtra(MediaPlaybackService.EXTRA_ALBUM, call.getString("album", "YOUR MUSIC"));
+            double durSec = call.getDouble("durationSec", 180.0);
+            double posSec = call.getDouble("positionSec", 0.0);
+            boolean playing = Boolean.TRUE.equals(call.getBoolean("isPlaying", false));
+            double rate = call.getDouble("playbackRate", 1.0);
+
+            intent.putExtra(MediaPlaybackService.EXTRA_DURATION_MS, Math.round(durSec * 1000.0));
+            intent.putExtra(MediaPlaybackService.EXTRA_POSITION_MS, Math.round(posSec * 1000.0));
+            intent.putExtra(MediaPlaybackService.EXTRA_IS_PLAYING, playing);
+            intent.putExtra(MediaPlaybackService.EXTRA_SPEED, (float) rate);
+
+            if (playing) {
+                ContextCompat.startForegroundService(getContext(), intent);
+            } else {
+                getContext().startService(intent);
+            }
+            call.resolve();
+        } catch (Exception ex) {
+            call.resolve();
+        }
+    }
+
+    @PluginMethod
+    public void stopService(PluginCall call) {
+        try {
+            Intent intent = new Intent(getContext(), MediaPlaybackService.class);
+            intent.setAction(MediaPlaybackService.ACTION_STOP);
+            getContext().stopService(intent);
+        } catch (Exception ignored) {
+        }
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void setStatusBarTheme(PluginCall call) {
+        String theme = call.getString("theme", "light");
+        boolean isBlack = "black".equalsIgnoreCase(theme);
+        if (getActivity() != null) {
+            getActivity().runOnUiThread(() -> {
+                try {
+                    Window window = getActivity().getWindow();
+                    int bgColor = Color.parseColor(isBlack ? "#060608" : "#F7F7F8");
+                    window.setStatusBarColor(bgColor);
+                    View content = getActivity().findViewById(android.R.id.content);
+                    if (content != null) {
+                        content.setBackgroundColor(bgColor);
+                    }
+                    WindowInsetsControllerCompat controller =
+                        WindowCompat.getInsetsController(window, window.getDecorView());
+                    if (controller != null) {
+                        controller.setAppearanceLightStatusBars(!isBlack);
+                    }
+                } catch (Exception ignored) {
+                }
+            });
+        }
+        call.resolve();
+    }
+}
+`;
+
+  fs.writeFileSync(pluginPath, pluginJava, 'utf8');
+  console.log('[prepare-android] Generated NativeMediaSessionPlugin.java');
 }
 
 function patchMainActivityInsets() {
@@ -442,6 +943,7 @@ public class MainActivity extends BridgeActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         registerPlugin(DeviceMusicPlugin.class);
+        registerPlugin(NativeMediaSessionPlugin.class);
         super.onCreate(savedInstanceState);
 
         WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
@@ -468,12 +970,21 @@ public class MainActivity extends BridgeActivity {
             controller.setAppearanceLightNavigationBars(false);
         }
     }
+
+    @Override
+    public void onPause() {
+        super.onPause();
+        if (MediaPlaybackService.isPlayingActive() && this.bridge != null && this.bridge.getWebView() != null) {
+            this.bridge.getWebView().onResume();
+            this.bridge.getWebView().resumeTimers();
+        }
+    }
 }
 `;
 
   fs.writeFileSync(activityPath, javaSource, 'utf8');
   console.log(
-    '[prepare-android] Patched MainActivity.java (registerPlugin(DeviceMusicPlugin) + Android 12-16 WindowInsets)',
+    '[prepare-android] Patched MainActivity.java (DeviceMusicPlugin + NativeMediaSessionPlugin + background audio WebView keep-alive + WindowInsets)',
   );
 }
 
@@ -481,5 +992,7 @@ patchAndroidManifest();
 patchLauncherIcons();
 patchBuildGradle();
 patchDeviceMusicPlugin();
+patchMediaPlaybackService();
+patchNativeMediaSessionPlugin();
 patchMainActivityInsets();
 console.log('[prepare-android] Android project preparation complete.');

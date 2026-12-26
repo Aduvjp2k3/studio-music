@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Disc3 } from 'lucide-react';
+import { Disc3, Zap } from 'lucide-react';
 import { useStudio } from '../../context/StudioContext';
 import { DSP_PRESET_ORDER } from '../../data/mockData';
 
@@ -12,6 +12,7 @@ interface RotaryKnobProps {
   step?: number;
   bipolar?: boolean;
   centerValue?: number;
+  accentBoost?: boolean;
   formatValue: (v: number) => string;
   onChange: (v: number) => void;
 }
@@ -46,6 +47,7 @@ const RotaryKnob: React.FC<RotaryKnobProps> = ({
   step = 0.01,
   bipolar = false,
   centerValue,
+  accentBoost = false,
   formatValue,
   onChange,
 }) => {
@@ -170,11 +172,23 @@ const RotaryKnob: React.FC<RotaryKnobProps> = ({
             <path
               d={activePath}
               fill="none"
-              stroke={dragging ? '#FF8A42' : '#FF5D0A'}
+              stroke={
+                accentBoost && isModified
+                  ? clamped >= 220
+                    ? '#FFAE42'
+                    : '#FF7A1A'
+                  : dragging
+                    ? '#FF8A42'
+                    : '#FF5D0A'
+              }
               strokeWidth="3.2"
               strokeLinecap="round"
               style={{
-                filter: isModified ? 'drop-shadow(0 0 4px rgba(255,93,10,0.75))' : undefined,
+                filter: isModified
+                  ? accentBoost
+                    ? 'drop-shadow(0 0 6px rgba(255,148,48,0.9))'
+                    : 'drop-shadow(0 0 4px rgba(255,93,10,0.75))'
+                  : undefined,
               }}
             />
           )}
@@ -185,27 +199,39 @@ const RotaryKnob: React.FC<RotaryKnobProps> = ({
           className={`studio-knob-cap relative flex h-[34px] w-[34px] items-center justify-center rounded-full border transition-transform ${
             dragging
               ? 'scale-[0.96] border-[#FF5D0A]/70'
-              : 'border-white/10 group-hover:border-white/25'
+              : accentBoost && isModified
+                ? 'border-amber-400/65 shadow-[0_0_14px_rgba(255,140,36,0.42)]'
+                : 'border-white/10 group-hover:border-white/25'
           }`}
           style={{ transform: `rotate(${angleDeg}deg)` }}
         >
           {/* Glowing Orange/White Position Pointer Notch */}
           <span
             className={`absolute top-[4px] h-[9px] w-[2.5px] rounded-full ${
-              isModified || dragging
-                ? 'bg-[#FF5D0A] shadow-[0_0_6px_rgba(255,93,10,0.95)]'
-                : 'bg-white/85'
+              accentBoost && isModified
+                ? 'bg-amber-300 shadow-[0_0_8px_rgba(251,191,36,0.95)]'
+                : isModified || dragging
+                  ? 'bg-[#FF5D0A] shadow-[0_0_6px_rgba(255,93,10,0.95)]'
+                  : 'bg-white/85'
             }`}
           />
         </div>
       </div>
 
-      <span className="mt-0.5 text-[9.5px] font-bold tracking-[0.12em] text-white/60 uppercase">
+      <span
+        className={`mt-0.5 text-[9.5px] font-bold tracking-[0.12em] uppercase ${
+          accentBoost && isModified ? 'text-amber-300' : 'text-white/60'
+        }`}
+      >
         {label}
       </span>
       <span
         className={`tabular-nums text-[10px] font-medium leading-tight ${
-          isModified || dragging ? 'text-[#FF8C42]' : 'text-white/45'
+          accentBoost && isModified
+            ? 'text-amber-300'
+            : isModified || dragging
+              ? 'text-[#FF8C42]'
+              : 'text-white/45'
         }`}
       >
         {formatValue(clamped)}
@@ -227,23 +253,29 @@ export const HardwareFxRack: React.FC<HardwareFxRackProps> = ({ compact = false 
         compact ? 'px-3.5 py-2.5' : 'px-4 py-3'
       }`}
     >
-      {/* Top Row: 5 Glowing DSP Preset Pills (scrollable on mobile) + Tactile Vinyl Crackle LED Toggle */}
+      {/* Top Row: 6 Glowing DSP Preset Pills (incl. Max Boost) + Tactile Vinyl Crackle LED Toggle */}
       <div className="mb-2.5 flex items-center justify-between gap-2">
-        <div className="studio-scroll-x flex min-w-0 flex-1 flex-nowrap items-center gap-1.5 sm:flex-wrap">
+        <div className="studio-scroll-x flex min-w-0 flex-1 flex-nowrap items-center gap-1.5">
           {DSP_PRESET_ORDER.map((presetName) => {
             const active = dsp.preset === presetName;
+            const isMaxBoost = presetName === 'Max Boost';
             return (
               <button
                 key={presetName}
                 type="button"
                 onClick={() => applyDspPreset(presetName)}
-                className={`shrink-0 cursor-pointer whitespace-nowrap rounded-full border px-2.5 py-1 text-[10.5px] font-semibold tracking-tight transition active:scale-95 ${
+                className={`inline-flex shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-full border px-2.5 py-1 text-[10.5px] font-semibold tracking-tight transition active:scale-95 ${
                   active
-                    ? 'border-[#FF5D0A]/75 bg-[#FF5D0A]/22 text-[#FF8D47] shadow-[0_0_12px_rgba(255,93,10,0.28)]'
-                    : 'border-white/[0.08] bg-white/[0.03] text-white/60 hover:border-white/20 hover:bg-white/[0.07] hover:text-white'
+                    ? isMaxBoost
+                      ? 'border-amber-400/80 bg-amber-500/22 text-amber-200 shadow-[0_0_14px_rgba(255,140,36,0.36)]'
+                      : 'border-[#FF5D0A]/75 bg-[#FF5D0A]/22 text-[#FF8D47] shadow-[0_0_12px_rgba(255,93,10,0.28)]'
+                    : isMaxBoost
+                      ? 'border-amber-400/25 bg-amber-500/[0.06] text-amber-200/80 hover:border-amber-400/50 hover:text-amber-200'
+                      : 'border-white/[0.08] bg-white/[0.03] text-white/60 hover:border-white/20 hover:bg-white/[0.07] hover:text-white'
                 }`}
               >
-                {presetName}
+                {isMaxBoost && <Zap className="h-2.5 w-2.5 fill-current" />}
+                <span>{presetName}</span>
               </button>
             );
           })}
@@ -278,8 +310,8 @@ export const HardwareFxRack: React.FC<HardwareFxRackProps> = ({ compact = false 
         </button>
       </div>
 
-      {/* 6 Tactile Vertically-Draggable Rotary Hardware Knobs */}
-      <div className="grid grid-cols-3 gap-y-3 sm:grid-cols-6 sm:gap-y-2">
+      {/* 7 Tactile Vertically-Draggable Rotary Hardware Knobs (incl. Volume Boost 100%-300%) */}
+      <div className="grid grid-cols-4 gap-y-2.5 sm:grid-cols-7 sm:gap-y-2">
         <RotaryKnob
           label="LOW"
           value={dsp.low}
@@ -343,6 +375,17 @@ export const HardwareFxRack: React.FC<HardwareFxRackProps> = ({ compact = false 
           step={0.01}
           formatValue={(v) => `${v.toFixed(2)}×`}
           onChange={(speed) => updateDsp({ speed })}
+        />
+        <RotaryKnob
+          label="BOOST"
+          value={dsp.boost ?? 100}
+          min={100}
+          max={300}
+          defaultValue={100}
+          step={5}
+          accentBoost
+          formatValue={(v) => (v > 100 ? `+${Math.round(v)}%` : '100%')}
+          onChange={(boost) => updateDsp({ boost })}
         />
       </div>
     </div>

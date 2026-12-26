@@ -6,8 +6,10 @@ import {
   ChevronRight,
   ClipboardPaste,
   Download,
+  Moon,
   SlidersHorizontal,
   Sparkles,
+  Sun,
   Upload,
 } from 'lucide-react';
 import { useStudio } from '../../context/StudioContext';
@@ -47,6 +49,8 @@ export const TopScheduleBar: React.FC = () => {
     markNotificationRead,
     trackContextMenu,
     openTrackContextMenu,
+    settings,
+    toggleTheme,
   } = useStudio();
 
   const [notifOpen, setNotifOpen] = useState(false);
@@ -138,11 +142,11 @@ export const TopScheduleBar: React.FC = () => {
             fill="none"
             aria-hidden="true"
           >
-            <circle cx="14" cy="14" r="10.5" stroke="#111112" strokeWidth="1.9" />
-            <circle cx="14" cy="14" r="6.4" stroke="#111112" strokeOpacity="0.24" strokeWidth="1" />
+            <circle cx="14" cy="14" r="10.5" stroke="currentColor" strokeWidth="1.9" />
+            <circle cx="14" cy="14" r="6.4" stroke="currentColor" strokeOpacity="0.24" strokeWidth="1" />
             <path
               d="M14 8.2V14L17.8 16.2"
-              stroke="#111112"
+              stroke="currentColor"
               strokeWidth="1.9"
               strokeLinecap="round"
               strokeLinejoin="round"
@@ -303,8 +307,23 @@ export const TopScheduleBar: React.FC = () => {
         </button>
       </div>
 
-      {/* Far-Right Utility Action: Activity Bell */}
-      <div className="flex shrink-0 items-center">
+      {/* Far-Right Utility Actions: Theme Toggle & Activity Bell */}
+      <div className="flex shrink-0 items-center gap-2.5">
+        {/* 1-Tap Obsidian Black / Light Studio Theme Toggle */}
+        <button
+          type="button"
+          onClick={toggleTheme}
+          title={settings.theme === 'black' ? 'Switch to Light Studio theme' : 'Switch to Obsidian Black theme'}
+          aria-label={settings.theme === 'black' ? 'Switch to Light theme' : 'Switch to Obsidian Black theme'}
+          className="flex h-[46px] w-[46px] cursor-pointer items-center justify-center rounded-full border border-black/[0.04] bg-white text-[#111112] shadow-[0_2px_12px_rgba(0,0,0,0.05)] transition hover:bg-neutral-50 hover:shadow-[0_6px_18px_rgba(0,0,0,0.08)] active:scale-95"
+        >
+          {settings.theme === 'black' ? (
+            <Sun className="h-[19px] w-[19px] stroke-[1.85] text-[#FF7A33]" />
+          ) : (
+            <Moon className="h-[18px] w-[18px] stroke-[1.85]" />
+          )}
+        </button>
+
         {/* White Circular Notification Bell */}
         <div ref={notifRef} className="relative">
           <button
@@ -312,7 +331,7 @@ export const TopScheduleBar: React.FC = () => {
             onClick={() => setNotifOpen((o) => !o)}
             aria-label="YOUR MUSIC notifications and downloads"
             aria-expanded={notifOpen}
-            className="relative flex h-[42px] w-[42px] cursor-pointer items-center justify-center rounded-full border border-black/[0.03] bg-white text-[#18181B] shadow-[0_2px_12px_rgba(0,0,0,0.05)] transition hover:bg-neutral-50 hover:shadow-[0_6px_18px_rgba(0,0,0,0.08)] sm:h-[46px] sm:w-[46px]"
+            className="relative flex h-[42px] w-[42px] cursor-pointer items-center justify-center rounded-full border border-black/[0.03] bg-white text-[#111112] shadow-[0_2px_12px_rgba(0,0,0,0.05)] transition hover:bg-neutral-50 hover:shadow-[0_6px_18px_rgba(0,0,0,0.08)] sm:h-[46px] sm:w-[46px]"
           >
             <Bell className="h-[18px] w-[18px] stroke-[1.8] sm:h-[19px] sm:w-[19px]" />
             {(unreadNotificationsCount > 0 || activeJobsCount > 0) && (

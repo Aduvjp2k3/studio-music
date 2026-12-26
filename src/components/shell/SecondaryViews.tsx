@@ -10,6 +10,7 @@ import {
   Heart,
   Loader2,
   Maximize2,
+  Moon,
   MoreVertical,
   Pause,
   Play,
@@ -21,9 +22,11 @@ import {
   SlidersHorizontal,
   Smartphone,
   Sparkles,
+  Sun,
   Trash2,
   Upload,
   Volume2,
+  Zap,
 } from 'lucide-react';
 import { useStudio } from '../../context/StudioContext';
 import { DSP_PRESET_ORDER, VAULT_FILTERS, VISUALIZER_MODES } from '../../data/mockData';
@@ -854,7 +857,7 @@ const FxMasteringView: React.FC = () => {
   }, [audioEngine]);
 
   const sliders: {
-    key: 'low' | 'mid' | 'high' | 'reverb' | 'warmth' | 'speed';
+    key: 'low' | 'mid' | 'high' | 'reverb' | 'warmth' | 'speed' | 'boost';
     label: string;
     sublabel: string;
     min: number;
@@ -862,6 +865,7 @@ const FxMasteringView: React.FC = () => {
     step: number;
     defaultValue: number;
     format: (v: number) => string;
+    accent?: boolean;
   }[] = [
     {
       key: 'low',
@@ -922,6 +926,17 @@ const FxMasteringView: React.FC = () => {
       step: 0.01,
       defaultValue: 1.0,
       format: (v) => `${v.toFixed(2)}×`,
+    },
+    {
+      key: 'boost',
+      label: 'VOLUME BOOST',
+      sublabel: 'Anti-Clip Limiter · 100–300%',
+      min: 100,
+      max: 300,
+      step: 5,
+      defaultValue: 100,
+      format: (v) => `${Math.round(v)}%`,
+      accent: true,
     },
   ];
 
@@ -1104,19 +1119,32 @@ const FxMasteringView: React.FC = () => {
           </button>
         </div>
 
-        {/* 6 Precision DSP Channel Strips */}
+        {/* 7 Precision DSP Channel Strips (incl. 100%–300% Volume Boost with Anti-Clip Limiter) */}
         <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
           {sliders.map((s) => {
             const val = dsp[s.key];
+            const isBoostHot = s.accent && val > 100;
             return (
               <div
                 key={s.key}
-                className="rounded-2xl border border-white/[0.06] bg-white/[0.035] p-3.5"
+                className={`rounded-2xl border p-3.5 transition ${
+                  s.accent
+                    ? isBoostHot
+                      ? 'border-[#FF5D0A]/50 bg-[#FF5D0A]/12 shadow-[0_0_24px_rgba(255,93,10,0.16)] sm:col-span-2 lg:col-span-3'
+                      : 'border-white/[0.08] bg-white/[0.045] sm:col-span-2 lg:col-span-3'
+                    : 'border-white/[0.06] bg-white/[0.035]'
+                }`}
               >
-                <div className="flex items-center justify-between">
+                <div className="flex items-center justify-between gap-2">
                   <div>
-                    <div className="text-[11px] font-bold tracking-wider text-white/90">
-                      {s.label}
+                    <div className="flex items-center gap-2 text-[11px] font-bold tracking-wider text-white/90">
+                      {s.accent && <Zap className="h-3.5 w-3.5 text-[#FF6A1A]" />}
+                      <span>{s.label}</span>
+                      {s.accent && (
+                        <span className="rounded-full bg-[#FF5D0A]/20 px-2 py-[1px] text-[9.5px] font-semibold tracking-normal text-[#FF8547]">
+                          Anti-Clip Limiter
+                        </span>
+                      )}
                     </div>
                     <div className="text-[10.5px] text-white/45">{s.sublabel}</div>
                   </div>
@@ -1124,7 +1152,11 @@ const FxMasteringView: React.FC = () => {
                     type="button"
                     onDoubleClick={() => updateDsp({ [s.key]: s.defaultValue })}
                     title="Double-click to reset"
-                    className="rounded-lg bg-black/50 px-2 py-1 font-mono text-xs font-semibold text-[#FF7A33] tabular-nums"
+                    className={`rounded-lg px-2.5 py-1 font-mono text-xs font-semibold tabular-nums ${
+                      isBoostHot
+                        ? 'bg-[#FF5D0A] text-white shadow-[0_0_12px_rgba(255,93,10,0.45)]'
+                        : 'bg-black/50 text-[#FF7A33]'
+                    }`}
                   >
                     {s.format(val)}
                   </button>
@@ -1284,8 +1316,64 @@ const SettingsView: React.FC = () => {
       </div>
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-        {/* Left Column: Workspace Behavior + App Version & Updates */}
+        {/* Left Column: Theme Appearance + Workspace Behavior + App Version & Updates */}
         <div className="flex flex-col gap-4">
+          {/* Theme Appearance Switcher Card */}
+          <div className="flex flex-col rounded-[24px] border border-black/[0.04] bg-white p-4 shadow-[0_2px_14px_rgba(0,0,0,0.03)] sm:p-6">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                {settings.theme === 'black' ? (
+                  <Moon className="h-4 w-4 text-[#FF5D0A]" />
+                ) : (
+                  <Sun className="h-4 w-4 text-[#FF5D0A]" />
+                )}
+                <h3 className="font-display text-[15.5px] font-bold text-[#111112]">
+                  Theme Appearance
+                </h3>
+              </div>
+              <span className="rounded-full bg-[#FFF0E8] px-2.5 py-0.5 text-[10.5px] font-semibold text-[#FF5D0A]">
+                {settings.theme === 'black' ? 'Obsidian Black' : 'Light Studio'}
+              </span>
+            </div>
+            <p className="mt-1 text-[11.5px] text-[#76767E]">
+              Switch instantly between crisp daylight studio surfaces and anodized Obsidian Black
+            </p>
+            <div className="mt-3.5 grid grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                onClick={() => {
+                  updateSettings({ theme: 'light' });
+                  pushToast('Switched to Light Studio theme', 'info');
+                }}
+                aria-pressed={settings.theme === 'light'}
+                className={`flex h-11 cursor-pointer items-center justify-center gap-2 rounded-full text-xs font-semibold transition ${
+                  settings.theme === 'light'
+                    ? 'bg-[#FF5D0A] text-white shadow-[0_8px_18px_rgba(255,93,10,0.3)]'
+                    : 'bg-[#F4F4F5] text-[#76767E] hover:text-[#111112]'
+                }`}
+              >
+                <Sun className="h-4 w-4" />
+                <span>Light Studio</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  updateSettings({ theme: 'black' });
+                  pushToast('Switched to Obsidian Black theme', 'info');
+                }}
+                aria-pressed={settings.theme === 'black'}
+                className={`flex h-11 cursor-pointer items-center justify-center gap-2 rounded-full text-xs font-semibold transition ${
+                  settings.theme === 'black'
+                    ? 'bg-[#FF5D0A] text-white shadow-[0_8px_18px_rgba(255,93,10,0.3)]'
+                    : 'bg-[#F4F4F5] text-[#76767E] hover:text-[#111112]'
+                }`}
+              >
+                <Moon className="h-4 w-4" />
+                <span>Obsidian Black</span>
+              </button>
+            </div>
+          </div>
+
           {/* Workspace & Clipboard Behavior Card */}
           <div className="flex flex-col rounded-[24px] border border-black/[0.04] bg-white p-4 shadow-[0_2px_14px_rgba(0,0,0,0.03)] sm:p-6">
             <div className="flex items-center gap-2 border-b border-black/[0.06] pb-4">
@@ -1505,7 +1593,7 @@ const SettingsView: React.FC = () => {
                   onChange={(e) => setApiUrlInput(e.target.value)}
                   placeholder="https://your-studio-server.example.com (blank = local /api)"
                   aria-label="Companion MP3 Backend URL"
-                  className="h-10 min-w-0 flex-1 rounded-xl border border-black/10 bg-[#F9F9FA] px-3 font-mono text-xs text-[#111112] outline-none transition focus:border-[#FF5D0A] focus:bg-white"
+                  className="h-10 min-w-0 flex-1 rounded-xl border border-black/10 bg-[#F7F7F8] px-3 font-mono text-xs text-[#111112] outline-none transition focus:border-[#FF5D0A]"
                 />
                 <button
                   type="submit"
