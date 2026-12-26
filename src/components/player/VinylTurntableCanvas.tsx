@@ -11,6 +11,8 @@ export interface VinylTurntableCanvasProps {
   speed: number;
   onScratchDelta?: (deltaSec: number) => void;
   onTogglePlay?: () => void;
+  onFpsSample?: (fps: number) => void;
+  fpsRef?: React.RefObject<HTMLSpanElement | null>;
   stageMode?: boolean;
   className?: string;
 }
@@ -42,6 +44,8 @@ export const VinylTurntableCanvas: React.FC<VinylTurntableCanvasProps> = ({
   speed,
   onScratchDelta,
   onTogglePlay,
+  onFpsSample,
+  fpsRef,
   stageMode = false,
   className = '',
 }) => {
@@ -49,7 +53,7 @@ export const VinylTurntableCanvas: React.FC<VinylTurntableCanvasProps> = ({
   const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
-  // Live prop refs so the 60fps rAF loop never restarts unnecessarily
+  // Live prop refs so the 120Hz–165Hz rAF loop never restarts unnecessarily
   const propsRef = useRef({
     mode,
     isPlaying,
@@ -59,6 +63,8 @@ export const VinylTurntableCanvas: React.FC<VinylTurntableCanvasProps> = ({
     stageMode,
     onScratchDelta,
     onTogglePlay,
+    onFpsSample,
+    fpsRef,
   });
   propsRef.current = {
     mode,
@@ -69,6 +75,8 @@ export const VinylTurntableCanvas: React.FC<VinylTurntableCanvasProps> = ({
     stageMode,
     onScratchDelta,
     onTogglePlay,
+    onFpsSample,
+    fpsRef,
   };
 
   // Offscreen cover image cache
@@ -150,6 +158,121 @@ export const VinylTurntableCanvas: React.FC<VinylTurntableCanvasProps> = ({
 
     let rafId = 0;
     let lastTs = performance.now();
+    let fpsWindowStart = lastTs;
+    let fpsFrameCount = 0;
+
+    // Cache main 2D context once (zero per-frame lookup overhead)
+    const mainCtx = canvas.getContext('2d', { alpha: true });
+
+    // Pre-rendered offscreen vinyl platter cache (rebuilt ONLY when platter radius or DPR changes)
+    let platterCacheCanvas: HTMLCanvasElement | null = null;
+    let platterCacheKey = '';
+    let platterCacheHalf = 0;
+
+    const getPlatterCache = (platterR: number, stage: boolean): HTMLCanvasElement | null => {
+      const key = `${Math.round(platterR * 2)}-${dpr}-${stage ? 1 : 0}`;
+      if (platterCacheCanvas && platterCacheKey === key) {
+        return platterCacheCanvas;
+      }
+
+      const half = Math.ceil(platterR * 1.18);
+      const size = half * 2;
+      const off = document.createElement('canvas');
+      off.width = Math.max(2, Math.floor(size * dpr));
+      off.height = Math.max(2, Math.floor(size * dpr));
+      const octx = off.getContext('2d');
+      if (!octx) return null;
+
+      octx.scale(dpr, dpr);
+      octx.translate(half, half);
+
+      // Soft symmetrical drop-shadow halo (replaces expensive per-frame shadowBlur!)
+      const shadowGrad = octx.createRadialGradient(0, 0, platterR * 0.94, 0, 0, platterR * 1.16);
+      shadowGrad.addColorStop(0, 'rgba(0, 0, 0, 0.72)');
+      shadowGrad.addColorStop(0.6, 'rgba(0, 0, 0, 0.28)');
+      shadowGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      octx.fillStyle = shadowGrad;
+      octx.beginPath();
+      octx.arc(0, 0, platterR * 1.16, 0, Math.PI * 2);
+      octx.fill();
+
+      // Machined anodized aluminum beveled outer rim
+      const rimGrad = octx.createLinearGradient(-platterR, -platterR, platterR, platterR);
+      rimGrad.addColorStop(0, '#3D3D45');
+      rimGrad.addColorStop(0.45, '#19191E');
+      rimGrad.addColorStop(1, '#2E2E35');
+      octx.fillStyle = rimGrad;
+      octx.beginPath();
+      octx.arc(0, 0, platterR * 1.032, 0, Math.PI * 2);
+      octx.fill();
+
+      // 48 Technics-style Strobe Pitch Dots baked onto the rotating rim
+      const strobeDots = 48;
+      const strobeR = platterR * 1.015;
+      for (let i = 0; i < strobeDots; i++) {
+        const a = (i / strobeDots) * Math.PI * 2;
+        octx.fillStyle = i % 4 === 0 ? 'rgba(255, 140, 72, 0.48)' : 'rgba(255, 255, 255, 0.18)';
+        octx.beginPath();
+        octx.arc(
+          Math.cos(a) * strobeR,
+          Math.sin(a) * strobeR,
+          i % 4 === 0 ? 1.35 : 0.9,
+          0,
+          Math.PI * 2,
+        );
+        octx.fill();
+      }
+
+      // Pitch-black vinyl disc body
+      const discGrad = octx.createRadialGradient(0, 0, platterR * 0.25, 0, 0, platterR);
+      discGrad.addColorStop(0, '#141418');
+      discGrad.addColorStop(0.42, '#0B0B0D');
+      discGrad.addColorStop(0.85, '#121216');
+      discGrad.addColorStop(1, '#08080A');
+      octx.fillStyle = discGrad;
+      octx.beginPath();
+      octx.arc(0, 0, platterR, 0, Math.PI * 2);
+      octx.fill();
+
+      // Procedural concentric vinyl micro-grooves + LP track separator bands
+      const labelR = platterR * 0.42;
+      const grooveStart = labelR * 1.12;
+      const grooveEnd = platterR * 0.965;
+      const grooveCount = stage ? 44 : 34;
+      for (let i = 0; i < grooveCount; i++) {
+        const frac = i / (grooveCount - 1);
+        const r = grooveStart + frac * (grooveEnd - grooveStart);
+        const isGap = i === 10 || i === 22 || i === 33;
+        octx.strokeStyle = isGap
+          ? 'rgba(255, 255, 255, 0.085)'
+          : i % 2 === 0
+            ? 'rgba(255, 255, 255, 0.036)'
+            : 'rgba(0, 0, 0, 0.55)';
+        octx.lineWidth = isGap ? 1.35 : 0.75;
+        octx.beginPath();
+        octx.arc(0, 0, r, 0, Math.PI * 2);
+        octx.stroke();
+      }
+
+      platterCacheCanvas = off;
+      platterCacheKey = key;
+      platterCacheHalf = half;
+      return off;
+    };
+
+    // Tiny 1x4px repeating CRT scanline pattern (1 fillRect instead of 80+ per frame)
+    let scanlinePattern: CanvasPattern | null = null;
+    if (mainCtx) {
+      const scanTile = document.createElement('canvas');
+      scanTile.width = 1;
+      scanTile.height = 4;
+      const sctx = scanTile.getContext('2d');
+      if (sctx) {
+        sctx.fillStyle = 'rgba(0, 0, 0, 0.16)';
+        sctx.fillRect(0, 0, 1, 1);
+        scanlinePattern = mainCtx.createPattern(scanTile, 'repeat');
+      }
+    }
 
     const drawVinylHalo = (
       ctx: CanvasRenderingContext2D,
@@ -171,11 +294,12 @@ export const VinylTurntableCanvas: React.FC<VinylTurntableCanvasProps> = ({
         : Math.max(68, minDim * (stage ? 0.345 : 0.365));
       platterGeomRef.current = { cx, cy, r: platterR };
 
-      // 1. Physics inertia spin (33.3 RPM = 3.49 rad/s scaled to tactile visual rate ~1.85 rad/s)
+      // 1. True delta-time physics inertia spin (identical feel at 60Hz, 120Hz, 144Hz, 165Hz)
       const targetVel = playing ? 1.85 * Math.max(0.55, Math.min(1.45, spd)) : 0;
       if (!dragRef.current.active) {
-        const accel = playing ? 4.2 : 3.4;
-        angularVelRef.current += (targetVel - angularVelRef.current) * Math.min(1, dt * accel);
+        const accel = playing ? 4.4 : 3.6;
+        const velLerp = 1 - Math.exp(-accel * dt);
+        angularVelRef.current += (targetVel - angularVelRef.current) * velLerp;
         vinylAngleRef.current = (vinylAngleRef.current + angularVelRef.current * dt) % (Math.PI * 2);
       }
       scratchGlowRef.current = Math.max(0, scratchGlowRef.current - dt * 2.4);
@@ -191,23 +315,24 @@ export const VinylTurntableCanvas: React.FC<VinylTurntableCanvasProps> = ({
       ctx.arc(cx, cy, bloomRadius, 0, Math.PI * 2);
       ctx.fill();
 
-      // Subtle machined deck guide arcs
-      ctx.save();
+      // Subtle machined deck guide arc
       ctx.strokeStyle = 'rgba(255, 255, 255, 0.045)';
       ctx.lineWidth = 1;
       ctx.beginPath();
       ctx.arc(cx, cy, platterR * 1.15, 0, Math.PI * 2);
       ctx.stroke();
-      ctx.restore();
 
-      // 3. 72 Radial Audio-Reactive Studio Orange FFT Halo Bars
+      // 3. 72 Radial Audio-Reactive Studio Orange FFT Halo Bars (delta-time exponential smoothing)
       const barCount = 72;
       const innerHaloR = platterR * 1.065;
       const maxBarLen = platterR * (stage ? 0.34 : 0.29);
       const smooth = radialSmoothRef.current;
+      const fftAlpha = 1 - Math.exp(-22 * dt);
 
       ctx.save();
       ctx.translate(cx, cy);
+      ctx.lineWidth = stage ? 2.8 : 2.2;
+      ctx.lineCap = 'round';
       for (let i = 0; i < barCount; i++) {
         // Mirror lower-to-mid frequency spectrum cleanly around the full circle
         const symIdx = i < barCount / 2 ? i : barCount - 1 - i;
@@ -215,17 +340,12 @@ export const VinylTurntableCanvas: React.FC<VinylTurntableCanvasProps> = ({
         const rawNorm = m.bins[binIdx] / 255;
         const idleBreath = playing ? 0 : 0.045 + 0.02 * Math.sin(nowSec * 1.6 + i * 0.25);
         const target = Math.max(idleBreath, rawNorm * (0.85 + m.bass * 0.35));
-        smooth[i] = smooth[i] * 0.68 + target * 0.32;
+        smooth[i] += (target - smooth[i]) * fftAlpha;
 
         const barLen = 3 + smooth[i] * maxBarLen;
         const theta = (i / barCount) * Math.PI * 2 - Math.PI / 2;
         const cos = Math.cos(theta);
         const sin = Math.sin(theta);
-
-        const x1 = cos * innerHaloR;
-        const y1 = sin * innerHaloR;
-        const x2 = cos * (innerHaloR + barLen);
-        const y2 = sin * (innerHaloR + barLen);
 
         const energy = smooth[i];
         const alpha = 0.24 + energy * 0.76;
@@ -233,88 +353,37 @@ export const VinylTurntableCanvas: React.FC<VinylTurntableCanvasProps> = ({
           energy > 0.72
             ? `rgba(255, 198, 128, ${alpha})`
             : `rgba(255, 93, 10, ${alpha})`;
-        ctx.lineWidth = stage ? 2.8 : 2.2;
-        ctx.lineCap = 'round';
         ctx.beginPath();
-        ctx.moveTo(x1, y1);
-        ctx.lineTo(x2, y2);
+        ctx.moveTo(cos * innerHaloR, sin * innerHaloR);
+        ctx.lineTo(cos * (innerHaloR + barLen), sin * (innerHaloR + barLen));
         ctx.stroke();
       }
       ctx.restore();
 
-      // 4. Machined Anodized Platter Rim & Drop Shadow
-      ctx.save();
-      ctx.shadowColor = 'rgba(0, 0, 0, 0.78)';
-      ctx.shadowBlur = 28;
-      ctx.shadowOffsetY = 10;
-      const rimGrad = ctx.createLinearGradient(
-        cx - platterR,
-        cy - platterR,
-        cx + platterR,
-        cy + platterR,
-      );
-      rimGrad.addColorStop(0, '#3D3D45');
-      rimGrad.addColorStop(0.45, '#19191E');
-      rimGrad.addColorStop(1, '#2E2E35');
-      ctx.fillStyle = rimGrad;
-      ctx.beginPath();
-      ctx.arc(cx, cy, platterR * 1.032, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
-
-      // Rotating Technics-style Strobe Pitch Dots along the beveled aluminum rim
-      ctx.save();
-      ctx.translate(cx, cy);
-      ctx.rotate(vinylAngleRef.current);
-      const strobeDots = 48;
-      const strobeR = platterR * 1.015;
-      for (let i = 0; i < strobeDots; i++) {
-        const a = (i / strobeDots) * Math.PI * 2;
-        ctx.fillStyle = i % 4 === 0 ? 'rgba(255, 140, 72, 0.45)' : 'rgba(255, 255, 255, 0.18)';
-        ctx.beginPath();
-        ctx.arc(Math.cos(a) * strobeR, Math.sin(a) * strobeR, i % 4 === 0 ? 1.35 : 0.9, 0, Math.PI * 2);
-        ctx.fill();
+      // 4. Single-blit Pre-Rendered Offscreen Vinyl Platter (rim + 48 strobe dots + grooves)
+      const cache = getPlatterCache(platterR, stage);
+      if (cache) {
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.rotate(vinylAngleRef.current);
+        ctx.drawImage(
+          cache,
+          -platterCacheHalf,
+          -platterCacheHalf,
+          platterCacheHalf * 2,
+          platterCacheHalf * 2,
+        );
+        ctx.restore();
       }
-      ctx.restore();
 
-      // 5. Pitch-Black Vinyl Disc Body
-      const discGrad = ctx.createRadialGradient(cx, cy, platterR * 0.25, cx, cy, platterR);
-      discGrad.addColorStop(0, '#141418');
-      discGrad.addColorStop(0.42, '#0B0B0D');
-      discGrad.addColorStop(0.85, '#121216');
-      discGrad.addColorStop(1, '#08080A');
-      ctx.fillStyle = discGrad;
-      ctx.beginPath();
-      ctx.arc(cx, cy, platterR, 0, Math.PI * 2);
-      ctx.fill();
+      const labelR = platterR * 0.42;
 
-      // 6. Procedural Concentric Vinyl Micro-Grooves + Track Band Separators
+      // 5. Dynamic Anisotropic Specular Light Sheen (moves subtly with rotation + bass)
       ctx.save();
       ctx.beginPath();
       ctx.arc(cx, cy, platterR, 0, Math.PI * 2);
       ctx.clip();
 
-      const labelR = platterR * 0.42;
-      const grooveStart = labelR * 1.12;
-      const grooveEnd = platterR * 0.965;
-      const grooveCount = stage ? 44 : 34;
-      for (let i = 0; i < grooveCount; i++) {
-        const frac = i / (grooveCount - 1);
-        const r = grooveStart + frac * (grooveEnd - grooveStart);
-        // Subtle wider track separator bands (classic LP tracks)
-        const isGap = i === 10 || i === 22 || i === 33;
-        ctx.strokeStyle = isGap
-          ? 'rgba(255, 255, 255, 0.085)'
-          : i % 2 === 0
-            ? 'rgba(255, 255, 255, 0.036)'
-            : 'rgba(0, 0, 0, 0.55)';
-        ctx.lineWidth = isGap ? 1.35 : 0.75;
-        ctx.beginPath();
-        ctx.arc(cx, cy, r, 0, Math.PI * 2);
-        ctx.stroke();
-      }
-
-      // 7. Dynamic Anisotropic Specular Light Sheen (moves subtly with rotation + bass)
       ctx.save();
       ctx.translate(cx, cy);
       ctx.rotate(-0.62 + Math.sin(vinylAngleRef.current * 2) * 0.06);
@@ -420,14 +489,13 @@ export const VinylTurntableCanvas: React.FC<VinylTurntableCanvasProps> = ({
         ? 0.16 + progressFrac * 0.36 + (playing ? Math.sin(nowSec * 9) * m.bass * 0.006 : 0)
         : -0.1;
       tonearmAngleRef.current +=
-        (targetArmAngle - tonearmAngleRef.current) * Math.min(1, dt * 6.5);
+        (targetArmAngle - tonearmAngleRef.current) * (1 - Math.exp(-6.8 * dt));
 
       const pivotX = cx + platterR * 1.16;
       const pivotY = cy - platterR * 0.64;
       const armLen = platterR * 1.32;
 
       // Machined Tonearm Park Rest Cradle
-      ctx.save();
       ctx.fillStyle = '#1E1E24';
       ctx.strokeStyle = 'rgba(255,255,255,0.14)';
       ctx.lineWidth = 1;
@@ -435,12 +503,14 @@ export const VinylTurntableCanvas: React.FC<VinylTurntableCanvasProps> = ({
       ctx.roundRect(cx + platterR * 1.02, cy + platterR * 0.48, 12, 6, 3);
       ctx.fill();
       ctx.stroke();
-      ctx.restore();
 
-      // Tonearm Gimbal Base
+      // Tonearm Gimbal Base (fast layered shadow without shadowBlur)
       ctx.save();
-      ctx.shadowColor = 'rgba(0,0,0,0.65)';
-      ctx.shadowBlur = 12;
+      ctx.fillStyle = 'rgba(0,0,0,0.45)';
+      ctx.beginPath();
+      ctx.arc(pivotX + 1.5, pivotY + 3, platterR * 0.185, 0, Math.PI * 2);
+      ctx.fill();
+
       ctx.fillStyle = '#18181D';
       ctx.beginPath();
       ctx.arc(pivotX, pivotY, platterR * 0.17, 0, Math.PI * 2);
@@ -466,6 +536,22 @@ export const VinylTurntableCanvas: React.FC<VinylTurntableCanvasProps> = ({
       ctx.beginPath();
       ctx.roundRect(-platterR * 0.06, -platterR * 0.25, platterR * 0.12, platterR * 0.15, 3);
       ctx.fill();
+      ctx.stroke();
+
+      // Soft cast shadow under arm tube
+      ctx.strokeStyle = 'rgba(0,0,0,0.42)';
+      ctx.lineWidth = Math.max(4, platterR * 0.04);
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(2, -platterR * 0.1 + 3);
+      ctx.bezierCurveTo(
+        platterR * 0.02 + 2,
+        armLen * 0.42 + 3,
+        -platterR * 0.04 + 2,
+        armLen * 0.72 + 3,
+        -platterR * 0.24 + 2,
+        armLen * 0.94 + 3,
+      );
       ctx.stroke();
 
       // Metallic S-Curve Arm Tube
@@ -506,11 +592,13 @@ export const VinylTurntableCanvas: React.FC<VinylTurntableCanvasProps> = ({
       ctx.fillStyle = '#FF5D0A';
       ctx.fillRect(-5, 11, 10, 4.5);
 
-      // Glowing Stylus Cue LED when engaged
+      // Fast 2-layer Glowing Stylus Cue LED (zero shadowBlur!)
       if (engaged) {
-        ctx.shadowColor = '#FF5D0A';
-        ctx.shadowBlur = 10;
-        ctx.fillStyle = '#FF8C42';
+        ctx.fillStyle = 'rgba(255, 93, 10, 0.34)';
+        ctx.beginPath();
+        ctx.arc(0, 19, 5.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#FF944D';
         ctx.beginPath();
         ctx.arc(0, 19, 2.2, 0, Math.PI * 2);
         ctx.fill();
@@ -580,10 +668,6 @@ export const VinylTurntableCanvas: React.FC<VinylTurntableCanvasProps> = ({
 
       ctx.save();
       ctx.translate(w / 2, h / 2);
-      ctx.strokeStyle = `rgba(255, 122, 48, ${playing ? 0.45 + m.mid * 0.35 : 0.2})`;
-      ctx.lineWidth = 1.6;
-      ctx.shadowColor = '#FF5D0A';
-      ctx.shadowBlur = 12;
       ctx.beginPath();
       const waveLen = m.wave.length;
       const phaseOffset = Math.floor(waveLen * 0.25);
@@ -598,47 +682,46 @@ export const VinylTurntableCanvas: React.FC<VinylTurntableCanvasProps> = ({
         else ctx.lineTo(px, py);
       }
       ctx.closePath();
+      const knotAlpha = playing ? 0.45 + m.mid * 0.35 : 0.2;
+      ctx.strokeStyle = `rgba(255, 93, 10, ${knotAlpha * 0.28})`;
+      ctx.lineWidth = 4.6;
+      ctx.stroke();
+      ctx.strokeStyle = `rgba(255, 132, 62, ${knotAlpha})`;
+      ctx.lineWidth = 1.6;
       ctx.stroke();
       ctx.restore();
 
-      // Primary Stereo CRT Phosphor Waveform (outer bloom + hot core)
+      // Primary Stereo CRT Phosphor Waveform (fast 3-layer bloom, zero shadowBlur)
       const padX = 24;
       const spanW = w - padX * 2;
       const amp = h * 0.36;
 
-      const tracePath = () => {
-        ctx.beginPath();
-        for (let i = 0; i < waveLen; i++) {
-          const x = padX + (i / (waveLen - 1)) * spanW;
-          const sample = (m.wave[i] - 128) / 128;
-          const idleSig = Math.sin(i * 0.075 + nowSec * 2.1) * 0.045;
-          const y = h / 2 + (playing ? sample : sample + idleSig) * amp;
-          if (i === 0) ctx.moveTo(x, y);
-          else ctx.lineTo(x, y);
-        }
-      };
-
-      // Wide glowing Studio Orange phosphor halo
-      ctx.strokeStyle = 'rgba(255, 93, 10, 0.55)';
-      ctx.lineWidth = 5.5;
+      ctx.beginPath();
+      for (let i = 0; i < waveLen; i++) {
+        const x = padX + (i / (waveLen - 1)) * spanW;
+        const sample = (m.wave[i] - 128) / 128;
+        const idleSig = Math.sin(i * 0.075 + nowSec * 2.1) * 0.045;
+        const y = h / 2 + (playing ? sample : sample + idleSig) * amp;
+        if (i === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
       ctx.lineJoin = 'round';
-      ctx.shadowColor = '#FF5D0A';
-      ctx.shadowBlur = 18;
-      tracePath();
+      ctx.strokeStyle = 'rgba(255, 93, 10, 0.16)';
+      ctx.lineWidth = 10;
       ctx.stroke();
 
-      // Hot amber-white phosphor core
+      ctx.strokeStyle = 'rgba(255, 93, 10, 0.52)';
+      ctx.lineWidth = 4.4;
+      ctx.stroke();
+
       ctx.strokeStyle = '#FFD4B3';
-      ctx.lineWidth = 1.9;
-      ctx.shadowBlur = 6;
-      tracePath();
+      ctx.lineWidth = 1.85;
       ctx.stroke();
 
-      // Subtle CRT scanline texture
-      ctx.shadowBlur = 0;
-      ctx.fillStyle = 'rgba(0, 0, 0, 0.16)';
-      for (let y = 0; y < h; y += 4) {
-        ctx.fillRect(0, y, w, 1);
+      // Single-pass CRT scanline pattern
+      if (scanlinePattern) {
+        ctx.fillStyle = scanlinePattern;
+        ctx.fillRect(0, 0, w, h);
       }
 
       // Micro OLED Scope Telemetry Readout
@@ -716,13 +799,20 @@ export const VinylTurntableCanvas: React.FC<VinylTurntableCanvasProps> = ({
         : Math.min(h * (isCompact ? 0.42 : 0.48), Math.max(64, horizonY - 96));
       const smooth = spectrumSmoothRef.current;
       const peaks = spectrumPeaksRef.current;
+      const specAlpha = 1 - Math.exp(-28 * dt);
+
+      // Shared column vertical gradient (reused across all bars — zero per-bar allocations)
+      const sharedColGrad = ctx.createLinearGradient(0, horizonY - maxBarH, 0, horizonY);
+      sharedColGrad.addColorStop(0, '#FFB570');
+      sharedColGrad.addColorStop(0.32, '#FF5D0A');
+      sharedColGrad.addColorStop(1, '#5A1B04');
 
       for (let i = 0; i < count; i++) {
         const binIdx = Math.min(96, Math.floor((i / count) * 74));
         const raw = m.bins[binIdx] / 255;
         const idle = playing ? 0 : 0.06 + 0.03 * Math.sin(nowSec * 1.8 + i * 0.35);
         const target = Math.max(idle, raw * (0.9 + m.bass * 0.22));
-        smooth[i] = smooth[i] * 0.62 + target * 0.38;
+        smooth[i] += (target - smooth[i]) * specAlpha;
 
         if (smooth[i] > peaks[i]) {
           peaks[i] = smooth[i];
@@ -734,45 +824,37 @@ export const VinylTurntableCanvas: React.FC<VinylTurntableCanvasProps> = ({
         const barH = Math.max(4, smooth[i] * maxBarH);
         const y = horizonY - barH;
         const skew = (i - count / 2) * 0.18;
+        const barX = x + skew * 0.15;
 
-        // Soft floor reflection
-        const reflH = barH * 0.32;
-        const reflGrad = ctx.createLinearGradient(x, horizonY, x, horizonY + reflH);
-        reflGrad.addColorStop(0, `rgba(255, 93, 10, ${0.28 * smooth[i]})`);
-        reflGrad.addColorStop(1, 'rgba(255, 93, 10, 0)');
-        ctx.fillStyle = reflGrad;
-        ctx.fillRect(x, horizonY + 2, barW, reflH);
+        // Soft floor reflection (fast flat translucent fill)
+        const reflH = barH * 0.28;
+        ctx.fillStyle = `rgba(255, 93, 10, ${(0.18 * smooth[i]).toFixed(3)})`;
+        ctx.fillRect(barX, horizonY + 2, barW, reflH);
 
         // 3D extruded side face for subtle hardware depth
         ctx.fillStyle = 'rgba(180, 52, 0, 0.48)';
         ctx.beginPath();
-        ctx.moveTo(x + barW, y);
-        ctx.lineTo(x + barW + 3.5, y - 3);
-        ctx.lineTo(x + barW + 3.5, horizonY - 3);
-        ctx.lineTo(x + barW, horizonY);
+        ctx.moveTo(barX + barW, y);
+        ctx.lineTo(barX + barW + 3.5, y - 3);
+        ctx.lineTo(barX + barW + 3.5, horizonY - 3);
+        ctx.lineTo(barX + barW, horizonY);
         ctx.closePath();
         ctx.fill();
 
         // Main luminous bar column
-        const colGrad = ctx.createLinearGradient(x, y, x, horizonY);
-        colGrad.addColorStop(0, '#FFB570');
-        colGrad.addColorStop(0.28, '#FF5D0A');
-        colGrad.addColorStop(1, '#5A1B04');
-        ctx.fillStyle = colGrad;
+        ctx.fillStyle = sharedColGrad;
         ctx.beginPath();
-        ctx.roundRect(x + skew * 0.15, y, barW, barH, [3, 3, 1, 1]);
+        ctx.roundRect(barX, y, barW, barH, [3, 3, 1, 1]);
         ctx.fill();
 
-        // Peak-hold floating LED cap
+        // Peak-hold floating LED cap (fast 2-layer glow, zero shadowBlur in hot loop!)
         const peakY = horizonY - Math.max(6, peaks[i] * maxBarH) - 5;
-        ctx.save();
-        ctx.shadowColor = '#FF6A1A';
-        ctx.shadowBlur = 8;
+        ctx.fillStyle = 'rgba(255, 106, 26, 0.28)';
+        ctx.fillRect(barX - 1.5, peakY - 1.5, barW + 3, 5.6);
         ctx.fillStyle = peaks[i] > 0.65 ? '#FFF1E6' : '#FF7E38';
         ctx.beginPath();
-        ctx.roundRect(x + skew * 0.15, peakY, barW, 2.6, 1.5);
+        ctx.roundRect(barX, peakY, barW, 2.6, 1.5);
         ctx.fill();
-        ctx.restore();
       }
     };
 
@@ -812,12 +894,8 @@ export const VinylTurntableCanvas: React.FC<VinylTurntableCanvasProps> = ({
       ctx.save();
       ctx.translate(cx, cy);
       ringSpecs.forEach((ring, rIdx) => {
-        const segments = 96;
+        const segments = 72;
         const bandBoost = rIdx === 0 ? m.bass : rIdx < 3 ? m.mid : m.treble;
-        ctx.strokeStyle = ring.color;
-        ctx.lineWidth = ring.width;
-        ctx.shadowColor = rIdx <= 1 ? '#FF5D0A' : 'transparent';
-        ctx.shadowBlur = rIdx <= 1 ? 12 : 0;
         ctx.beginPath();
 
         for (let i = 0; i <= segments; i++) {
@@ -834,11 +912,19 @@ export const VinylTurntableCanvas: React.FC<VinylTurntableCanvasProps> = ({
           else ctx.lineTo(x, y);
         }
         ctx.closePath();
+
+        // Fast layered glow for inner rings (zero shadowBlur!)
+        if (rIdx <= 1) {
+          ctx.strokeStyle = 'rgba(255, 93, 10, 0.22)';
+          ctx.lineWidth = ring.width + 4;
+          ctx.stroke();
+        }
+        ctx.strokeStyle = ring.color;
+        ctx.lineWidth = ring.width;
         ctx.stroke();
       });
 
       // 38 Orbiting Beat Particles with Luminous Comet Trails
-      ctx.shadowBlur = 0;
       const velScale = playing ? 1 + m.bass * 1.85 + m.treble * 0.75 : 0.22;
       ORBITAL_PARTICLES.forEach((p) => {
         p.angle += p.speed * dt * velScale;
@@ -899,26 +985,36 @@ export const VinylTurntableCanvas: React.FC<VinylTurntableCanvasProps> = ({
       lastTs = nowMs;
       const nowSec = nowMs / 1000;
 
-      const ctx = canvas.getContext('2d');
-      if (ctx) {
-        ctx.save();
-        ctx.scale(dpr, dpr);
-        ctx.clearRect(0, 0, width, height);
+      // Rolling FPS telemetry updated once every 600ms directly in DOM (zero React re-renders!)
+      fpsFrameCount += 1;
+      const fpsElapsed = nowMs - fpsWindowStart;
+      if (fpsElapsed >= 600) {
+        const measuredFps = Math.max(1, Math.min(240, Math.round((fpsFrameCount * 1000) / fpsElapsed)));
+        const targetSpan = propsRef.current.fpsRef?.current;
+        if (targetSpan) {
+          targetSpan.textContent = `${measuredFps} FPS`;
+        }
+        propsRef.current.onFpsSample?.(measuredFps);
+        fpsFrameCount = 0;
+        fpsWindowStart = nowMs;
+      }
+
+      if (mainCtx) {
+        mainCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        mainCtx.clearRect(0, 0, width, height);
 
         const metrics = audioEngine.getRealtimeMetrics();
         const activeMode = propsRef.current.mode;
 
         if (activeMode === 'vinyl') {
-          drawVinylHalo(ctx, width, height, dt, nowSec, metrics);
+          drawVinylHalo(mainCtx, width, height, dt, nowSec, metrics);
         } else if (activeMode === 'oscilloscope') {
-          drawOscilloscope(ctx, width, height, nowSec, metrics);
+          drawOscilloscope(mainCtx, width, height, nowSec, metrics);
         } else if (activeMode === 'spectrum3d') {
-          drawSpectrum3D(ctx, width, height, dt, nowSec, metrics);
+          drawSpectrum3D(mainCtx, width, height, dt, nowSec, metrics);
         } else {
-          drawOrbitalSynth(ctx, width, height, dt, nowSec, metrics);
+          drawOrbitalSynth(mainCtx, width, height, dt, nowSec, metrics);
         }
-
-        ctx.restore();
       }
 
       rafId = window.requestAnimationFrame(renderFrame);

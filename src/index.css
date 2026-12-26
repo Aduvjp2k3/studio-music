@@ -221,6 +221,8 @@ body.theme-black {
   scrollbar-width: none;
   -ms-overflow-style: none;
   scroll-behavior: smooth;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-x: contain;
 }
 
 .studio-scroll-x::-webkit-scrollbar {
@@ -234,6 +236,8 @@ body.theme-black {
   overflow-y: auto;
   scrollbar-width: thin;
   scrollbar-color: rgba(17, 17, 18, 0.14) transparent;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-y: contain;
 }
 
 .studio-scroll-light::-webkit-scrollbar {
@@ -258,6 +262,8 @@ body.theme-black {
   overflow-y: auto;
   scrollbar-width: thin;
   scrollbar-color: rgba(255, 255, 255, 0.16) transparent;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-y: contain;
 }
 
 .studio-scroll-dark::-webkit-scrollbar {
@@ -313,6 +319,8 @@ body.theme-black {
 
 .animate-vinyl-spin {
   animation: vinyl-spin 4.2s linear infinite;
+  will-change: transform;
+  transform: translateZ(0);
 }
 
 /* Playing equalizer bars animation for Track Vault thumbnails */
@@ -328,16 +336,19 @@ body.theme-black {
 .animate-eq-1 {
   animation: eq-bar-bounce 0.68s ease-in-out infinite;
   transform-origin: bottom;
+  will-change: transform;
 }
 
 .animate-eq-2 {
   animation: eq-bar-bounce 0.52s ease-in-out 0.16s infinite;
   transform-origin: bottom;
+  will-change: transform;
 }
 
 .animate-eq-3 {
   animation: eq-bar-bounce 0.76s ease-in-out 0.32s infinite;
   transform-origin: bottom;
+  will-change: transform;
 }
 
 /* Tactile orange hardware range slider */

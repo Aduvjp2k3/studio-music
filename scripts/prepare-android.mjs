@@ -76,6 +76,13 @@ function patchAndroidManifest() {
     );
   }
 
+  if (!xml.includes('android:hardwareAccelerated')) {
+    xml = xml.replace(
+      /<application\b([^>]*)>/,
+      `<application$1 android:hardwareAccelerated="true">`,
+    );
+  }
+
   if (!xml.includes('android.intent.action.SEND')) {
     const shareFilter =
       '\n            <intent-filter>\n' +
@@ -1868,9 +1875,12 @@ function patchMainActivityInsets() {
 
 import android.content.Intent;
 import android.graphics.Color;
+import android.os.Build;
 import android.os.Bundle;
+import android.view.Display;
 import android.view.View;
 import android.view.Window;
+import android.view.WindowManager;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowCompat;
@@ -1892,6 +1902,43 @@ public class MainActivity extends BridgeActivity {
             if (shared != null && !shared.trim().isEmpty()) {
                 NativeDownloaderPlugin.handleSharedText(shared);
             }
+        }
+    }
+
+    private void unlockMaxRefreshRate() {
+        try {
+            Window window = getWindow();
+            Display display = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
+                ? getDisplay()
+                : getWindowManager().getDefaultDisplay();
+
+            if (display != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                Display.Mode currentMode = display.getMode();
+                Display.Mode[] modes = display.getSupportedModes();
+                if (currentMode != null && modes != null) {
+                    Display.Mode bestMode = currentMode;
+                    int targetW = currentMode.getPhysicalWidth();
+                    int targetH = currentMode.getPhysicalHeight();
+                    for (Display.Mode mode : modes) {
+                        if (
+                            mode.getPhysicalWidth() == targetW
+                            && mode.getPhysicalHeight() == targetH
+                            && mode.getRefreshRate() > bestMode.getRefreshRate()
+                        ) {
+                            bestMode = mode;
+                        }
+                    }
+                    WindowManager.LayoutParams lp = window.getAttributes();
+                    lp.preferredDisplayModeId = bestMode.getModeId();
+                    lp.preferredRefreshRate = bestMode.getRefreshRate();
+                    window.setAttributes(lp);
+                }
+            }
+
+            if (getBridge() != null && getBridge().getWebView() != null) {
+                getBridge().getWebView().setLayerType(View.LAYER_TYPE_HARDWARE, null);
+            }
+        } catch (Exception ignored) {
         }
     }
 
@@ -1939,7 +1986,11 @@ public class MainActivity extends BridgeActivity {
         }
 
         applySystemBarAppearance();
-        getWindow().getDecorView().post(this::applySystemBarAppearance);
+        unlockMaxRefreshRate();
+        getWindow().getDecorView().post(() -> {
+            applySystemBarAppearance();
+            unlockMaxRefreshRate();
+        });
         handleIncomingIntent(getIntent());
     }
 
@@ -1954,6 +2005,7 @@ public class MainActivity extends BridgeActivity {
     public void onResume() {
         super.onResume();
         applySystemBarAppearance();
+        unlockMaxRefreshRate();
     }
 
     @Override
