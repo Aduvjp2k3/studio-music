@@ -14,7 +14,18 @@ import {
   Upload,
 } from 'lucide-react';
 import { useStudio } from '../../context/StudioContext';
+import type { TranslationKey } from '../../i18n/translations';
+import type { DspPresetName } from '../../types/studio';
 import { InstallPwaModal } from './InstallPwaModal';
+
+const PRESET_LABEL_KEY: Partial<Record<DspPresetName, TranslationKey>> = {
+  Original: 'fx.presetOriginal',
+  'Slowed + Reverb': 'fx.presetSlowedReverb',
+  'Club Bass': 'fx.presetClubBass',
+  'Lo-Fi Tape': 'fx.presetLoFiTape',
+  'Vocal Air': 'fx.presetVocalAir',
+  'Max Boost': 'fx.presetMaxBoost',
+};
 
 export const StudioHeader: React.FC = () => {
   const {
@@ -34,6 +45,9 @@ export const StudioHeader: React.FC = () => {
     scanDeviceMusic,
     settings,
     toggleTheme,
+    language,
+    toggleLanguage,
+    t,
   } = useStudio();
 
   const [menuOpen, setMenuOpen] = useState(false);
@@ -161,192 +175,204 @@ export const StudioHeader: React.FC = () => {
           </span>
         </button>
 
-        {/* Right side of top row on mobile (< lg): 1-tap Theme Toggle + Paste MP3 Dropdown */}
-        <div className="flex items-center gap-2 sm:gap-2.5">
+        {/* Right side of top row on mobile (< lg): 1-tap EN/VI + Theme Toggle + Paste MP3 Dropdown */}
+        <div className="flex items-center gap-1.5 sm:gap-2">
+          <button
+            type="button"
+            onClick={toggleLanguage}
+            title={t('topbar.switchLanguage')}
+            aria-label={t('topbar.switchLanguage')}
+            className="flex h-[38px] min-w-[38px] shrink-0 cursor-pointer items-center justify-center rounded-full border border-black/[0.06] bg-white px-2.5 font-display text-[11px] font-extrabold tracking-wider text-[#111112] shadow-[0_2px_10px_rgba(0,0,0,0.05)] transition hover:bg-neutral-50 hover:text-[#FF5D0A] active:scale-95 sm:h-[42px] sm:min-w-[42px] sm:text-[11.5px] lg:hidden"
+          >
+            {language.toUpperCase()}
+          </button>
+
           <button
             type="button"
             onClick={toggleTheme}
-            title={settings.theme === 'black' ? 'Switch to Light Studio theme' : 'Switch to Obsidian Black theme'}
-            aria-label={settings.theme === 'black' ? 'Switch to Light theme' : 'Switch to Obsidian Black theme'}
-            className="flex h-[40px] w-[40px] shrink-0 cursor-pointer items-center justify-center rounded-full border border-black/[0.06] bg-white text-[#111112] shadow-[0_2px_10px_rgba(0,0,0,0.05)] transition hover:bg-neutral-50 active:scale-95 sm:h-[44px] sm:w-[44px] lg:hidden"
+            title={t('topbar.switchTheme')}
+            aria-label={t('topbar.switchTheme')}
+            className="flex h-[38px] w-[38px] shrink-0 cursor-pointer items-center justify-center rounded-full border border-black/[0.06] bg-white text-[#111112] shadow-[0_2px_10px_rgba(0,0,0,0.05)] transition hover:bg-neutral-50 active:scale-95 sm:h-[42px] sm:w-[42px] lg:hidden"
           >
             {settings.theme === 'black' ? (
-              <Sun className="h-[17px] w-[17px] text-[#FF7A33]" />
+              <Sun className="h-[16px] w-[16px] text-[#FF7A33]" />
             ) : (
-              <Moon className="h-[16px] w-[16px]" />
+              <Moon className="h-[15px] w-[15px]" />
             )}
           </button>
 
           {/* Black "+ Paste MP3 ⌄" Capsule Dropdown Button */}
           <div ref={dropdownRef} className="relative z-30">
-          <button
-            type="button"
-            onClick={() => setMenuOpen((o) => !o)}
-            aria-haspopup="menu"
-            aria-expanded={menuOpen}
-            className="flex h-[42px] cursor-pointer items-center gap-2 rounded-full bg-[#0E0E0F] pr-3.5 pl-1.5 text-white shadow-[0_8px_22px_rgba(0,0,0,0.14)] transition hover:bg-[#1B1B1F] active:scale-[0.98] sm:h-[46px] sm:gap-2.5 sm:pr-4"
-          >
-            <span className="flex h-7 w-7 items-center justify-center rounded-full bg-[#252528] text-white sm:h-8 sm:w-8">
-              <Plus className="h-4 w-4 stroke-[2.2]" />
-            </span>
-            <span className="text-[13px] font-medium tracking-[-0.01em] whitespace-nowrap sm:text-[13.5px]">
-              Paste MP3
-            </span>
-            <ChevronDown
-              className={`h-3.5 w-3.5 text-white/75 transition-transform duration-200 ${
-                menuOpen ? 'rotate-180' : ''
-              }`}
-            />
-          </button>
+            <button
+              type="button"
+              onClick={() => setMenuOpen((o) => !o)}
+              aria-haspopup="menu"
+              aria-expanded={menuOpen}
+              className="flex h-[40px] cursor-pointer items-center gap-1.5 rounded-full bg-[#0E0E0F] pr-3 pl-1.5 text-white shadow-[0_8px_22px_rgba(0,0,0,0.14)] transition hover:bg-[#1B1B1F] active:scale-[0.98] sm:h-[46px] sm:gap-2.5 sm:pr-4"
+            >
+              <span className="flex h-7 w-7 items-center justify-center rounded-full bg-[#252528] text-white sm:h-8 sm:w-8">
+                <Plus className="h-4 w-4 stroke-[2.2]" />
+              </span>
+              <span className="text-[12.5px] font-medium tracking-[-0.01em] whitespace-nowrap sm:text-[13.5px]">
+                {t('header.pasteMp3')}
+              </span>
+              <ChevronDown
+                className={`h-3.5 w-3.5 text-white/75 transition-transform duration-200 ${
+                  menuOpen ? 'rotate-180' : ''
+                }`}
+              />
+            </button>
 
-          <AnimatePresence>
-            {menuOpen && (
-              <motion.div
-                role="menu"
-                initial={{ opacity: 0, y: 8, scale: 0.96 }}
-                animate={{ opacity: 1, y: 0, scale: 1 }}
-                exit={{ opacity: 0, y: 6, scale: 0.96 }}
-                transition={{ duration: 0.16 }}
-                className="absolute top-full right-0 z-50 mt-2.5 w-[min(262px,calc(100vw-32px))] rounded-[22px] border border-white/10 bg-[#111113] p-1.5 text-white shadow-[0_24px_56px_rgba(0,0,0,0.3)] sm:right-auto sm:left-0"
-              >
-                <button
-                  role="menuitem"
-                  type="button"
-                  onClick={() => {
-                    setMenuOpen(false);
-                    void pasteFromClipboard();
-                  }}
-                  className="flex w-full cursor-pointer items-center gap-3 rounded-[16px] px-2.5 py-2.5 text-left transition hover:bg-white/[0.08]"
+            <AnimatePresence>
+              {menuOpen && (
+                <motion.div
+                  role="menu"
+                  initial={{ opacity: 0, y: 8, scale: 0.96 }}
+                  animate={{ opacity: 1, y: 0, scale: 1 }}
+                  exit={{ opacity: 0, y: 6, scale: 0.96 }}
+                  transition={{ duration: 0.16 }}
+                  className="absolute top-full right-0 z-50 mt-2.5 w-[min(268px,calc(100vw-32px))] rounded-[22px] border border-white/10 bg-[#111113] p-1.5 text-white shadow-[0_24px_56px_rgba(0,0,0,0.3)] sm:right-auto sm:left-0"
                 >
-                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#FF5D0A]/20 text-[#FF6A1A]">
-                    <ClipboardPaste className="h-4 w-4" />
-                  </span>
-                  <div className="min-w-0">
-                    <div className="text-[12.5px] font-semibold text-white">
-                      Paste Clipboard Link
-                    </div>
-                    <div className="truncate text-[10.5px] text-white/50">
-                      Download YouTube, Shorts, TikTok, or .mp3
-                    </div>
-                  </div>
-                </button>
-
-                <button
-                  role="menuitem"
-                  type="button"
-                  disabled={isScanningDevice}
-                  onClick={() => {
-                    setMenuOpen(false);
-                    void scanDeviceMusic();
-                  }}
-                  className="flex w-full cursor-pointer items-center gap-3 rounded-[16px] px-2.5 py-2.5 text-left transition hover:bg-white/[0.08] disabled:opacity-60"
-                >
-                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#FF5D0A]/20 text-[#FF6A1A]">
-                    {isScanningDevice ? (
-                      <Loader2 className="h-4 w-4 animate-spin" />
-                    ) : (
-                      <FolderSearch className="h-4 w-4" />
-                    )}
-                  </span>
-                  <div className="min-w-0">
-                    <div className="text-[12.5px] font-semibold text-white">
-                      {isScanningDevice ? 'Scanning Device MP3s...' : 'Scan Device MP3s'}
-                    </div>
-                    <div className="truncate text-[10.5px] text-white/50">
-                      Find music already downloaded on device
-                    </div>
-                  </div>
-                </button>
-
-                <button
-                  role="menuitem"
-                  type="button"
-                  onClick={() => {
-                    setMenuOpen(false);
-                    fileInputRef.current?.click();
-                  }}
-                  className="flex w-full cursor-pointer items-center gap-3 rounded-[16px] px-2.5 py-2.5 text-left transition hover:bg-white/[0.08]"
-                >
-                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-white/[0.08] text-[#FF6A1A]">
-                    <Upload className="h-4 w-4" />
-                  </span>
-                  <div className="min-w-0">
-                    <div className="text-[12.5px] font-semibold text-white">
-                      Upload Local MP3 / WAV
-                    </div>
-                    <div className="truncate text-[10.5px] text-white/50">
-                      Load local audio onto YOUR MUSIC Deck
-                    </div>
-                  </div>
-                </button>
-
-                <button
-                  role="menuitem"
-                  type="button"
-                  onClick={() => {
-                    setMenuOpen(false);
-                    setStageModeOpen(true);
-                  }}
-                  className="flex w-full cursor-pointer items-center gap-3 rounded-[16px] px-2.5 py-2.5 text-left transition hover:bg-white/[0.08]"
-                >
-                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-white/[0.08] text-[#FF6A1A]">
-                    <Maximize2 className="h-4 w-4" />
-                  </span>
-                  <div className="min-w-0">
-                    <div className="text-[12.5px] font-semibold text-white">Open Cinema Stage</div>
-                    <div className="truncate text-[10.5px] text-white/50">
-                      Fullscreen audio-reactive visualizer
-                    </div>
-                  </div>
-                </button>
-
-                <button
-                  role="menuitem"
-                  type="button"
-                  onClick={() => {
-                    setMenuOpen(false);
-                    setActiveTab('downloader');
-                  }}
-                  className="flex w-full cursor-pointer items-center gap-3 rounded-[16px] px-2.5 py-2.5 text-left transition hover:bg-white/[0.08]"
-                >
-                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-white/[0.08] text-white/80">
-                    <Download className="h-4 w-4" />
-                  </span>
-                  <div className="min-w-0">
-                    <div className="text-[12.5px] font-semibold text-white">
-                      Batch Downloader Queue
-                    </div>
-                    <div className="truncate text-[10.5px] text-white/50">
-                      Multi-link paste &amp; engine status
-                    </div>
-                  </div>
-                </button>
-
-                {!isStandalonePwa && (
                   <button
                     role="menuitem"
                     type="button"
                     onClick={() => {
                       setMenuOpen(false);
-                      void triggerInstallPwa();
+                      void pasteFromClipboard();
                     }}
                     className="flex w-full cursor-pointer items-center gap-3 rounded-[16px] px-2.5 py-2.5 text-left transition hover:bg-white/[0.08]"
                   >
                     <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#FF5D0A]/20 text-[#FF6A1A]">
-                      <Smartphone className="h-4 w-4" />
+                      <ClipboardPaste className="h-4 w-4" />
                     </span>
                     <div className="min-w-0">
                       <div className="text-[12.5px] font-semibold text-white">
-                        Install Mobile App
+                        {t('header.pasteClipboardLink')}
                       </div>
                       <div className="truncate text-[10.5px] text-white/50">
-                        iOS / Android Home Screen + share link
+                        {t('header.pasteClipboardDesc')}
                       </div>
                     </div>
                   </button>
-                )}
-              </motion.div>
-            )}
+
+                  <button
+                    role="menuitem"
+                    type="button"
+                    disabled={isScanningDevice}
+                    onClick={() => {
+                      setMenuOpen(false);
+                      void scanDeviceMusic();
+                    }}
+                    className="flex w-full cursor-pointer items-center gap-3 rounded-[16px] px-2.5 py-2.5 text-left transition hover:bg-white/[0.08] disabled:opacity-60"
+                  >
+                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#FF5D0A]/20 text-[#FF6A1A]">
+                      {isScanningDevice ? (
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                      ) : (
+                        <FolderSearch className="h-4 w-4" />
+                      )}
+                    </span>
+                    <div className="min-w-0">
+                      <div className="text-[12.5px] font-semibold text-white">
+                        {isScanningDevice ? t('deck.scanning') : t('header.scanDeviceMp3s')}
+                      </div>
+                      <div className="truncate text-[10.5px] text-white/50">
+                        {t('header.scanDeviceDesc')}
+                      </div>
+                    </div>
+                  </button>
+
+                  <button
+                    role="menuitem"
+                    type="button"
+                    onClick={() => {
+                      setMenuOpen(false);
+                      fileInputRef.current?.click();
+                    }}
+                    className="flex w-full cursor-pointer items-center gap-3 rounded-[16px] px-2.5 py-2.5 text-left transition hover:bg-white/[0.08]"
+                  >
+                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-white/[0.08] text-[#FF6A1A]">
+                      <Upload className="h-4 w-4" />
+                    </span>
+                    <div className="min-w-0">
+                      <div className="text-[12.5px] font-semibold text-white">
+                        {t('header.uploadLocal')}
+                      </div>
+                      <div className="truncate text-[10.5px] text-white/50">
+                        {t('header.uploadLocalDesc')}
+                      </div>
+                    </div>
+                  </button>
+
+                  <button
+                    role="menuitem"
+                    type="button"
+                    onClick={() => {
+                      setMenuOpen(false);
+                      setStageModeOpen(true);
+                    }}
+                    className="flex w-full cursor-pointer items-center gap-3 rounded-[16px] px-2.5 py-2.5 text-left transition hover:bg-white/[0.08]"
+                  >
+                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-white/[0.08] text-[#FF6A1A]">
+                      <Maximize2 className="h-4 w-4" />
+                    </span>
+                    <div className="min-w-0">
+                      <div className="text-[12.5px] font-semibold text-white">
+                        {t('header.openCinemaStage')}
+                      </div>
+                      <div className="truncate text-[10.5px] text-white/50">
+                        {t('header.openCinemaDesc')}
+                      </div>
+                    </div>
+                  </button>
+
+                  <button
+                    role="menuitem"
+                    type="button"
+                    onClick={() => {
+                      setMenuOpen(false);
+                      setActiveTab('downloader');
+                    }}
+                    className="flex w-full cursor-pointer items-center gap-3 rounded-[16px] px-2.5 py-2.5 text-left transition hover:bg-white/[0.08]"
+                  >
+                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-white/[0.08] text-white/80">
+                      <Download className="h-4 w-4" />
+                    </span>
+                    <div className="min-w-0">
+                      <div className="text-[12.5px] font-semibold text-white">
+                        {t('header.batchDownloader')}
+                      </div>
+                      <div className="truncate text-[10.5px] text-white/50">
+                        {t('header.batchDownloaderDesc')}
+                      </div>
+                    </div>
+                  </button>
+
+                  {!isStandalonePwa && (
+                    <button
+                      role="menuitem"
+                      type="button"
+                      onClick={() => {
+                        setMenuOpen(false);
+                        void triggerInstallPwa();
+                      }}
+                      className="flex w-full cursor-pointer items-center gap-3 rounded-[16px] px-2.5 py-2.5 text-left transition hover:bg-white/[0.08]"
+                    >
+                      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#FF5D0A]/20 text-[#FF6A1A]">
+                        <Smartphone className="h-4 w-4" />
+                      </span>
+                      <div className="min-w-0">
+                        <div className="text-[12.5px] font-semibold text-white">
+                          {t('header.installMobile')}
+                        </div>
+                        <div className="truncate text-[10.5px] text-white/50">
+                          {t('header.installMobileDesc')}
+                        </div>
+                      </div>
+                    </button>
+                  )}
+                </motion.div>
+              )}
             </AnimatePresence>
           </div>
         </div>
@@ -359,7 +385,7 @@ export const StudioHeader: React.FC = () => {
             className="hidden h-[42px] cursor-pointer items-center gap-2 rounded-full border border-black/[0.08] bg-white px-3.5 text-[12.5px] font-semibold text-[#111112] shadow-[0_2px_10px_rgba(0,0,0,0.04)] transition hover:border-[#FF5D0A]/50 hover:text-[#FF5D0A] sm:h-[46px] md:inline-flex"
           >
             <Smartphone className="h-3.5 w-3.5 text-[#FF5D0A]" />
-            <span className="whitespace-nowrap">Install App</span>
+            <span className="whitespace-nowrap">{t('header.installApp')}</span>
           </button>
         )}
       </div>
@@ -381,7 +407,7 @@ export const StudioHeader: React.FC = () => {
             </span>
           </div>
           <span className="mt-1 text-[11px] font-normal text-[#8E8E96] transition group-hover:text-[#52525B] sm:order-2 sm:mt-0 sm:ml-2 sm:pb-[3px] sm:text-[13px]">
-            Vault
+            {t('header.kpiVault')}
           </span>
         </button>
 
@@ -407,14 +433,12 @@ export const StudioHeader: React.FC = () => {
               {activeDownloads > 0
                 ? `${activeDownloads} live`
                 : backendHealth.ok
-                  ? backendHealth.capabilities.ytDlp
-                    ? 'MP3 ready'
-                    : 'Direct'
-                  : 'Browser Vault'}
+                  ? t('header.kpiMp3Ready')
+                  : t('header.kpiBrowserVault')}
             </span>
           </div>
           <span className="mt-1 text-[11px] font-normal text-[#8E8E96] transition group-hover:text-[#52525B] sm:order-2 sm:mt-0 sm:ml-2 sm:pb-[3px] sm:text-[13px]">
-            Downloads
+            {t('header.kpiDownloads')}
           </span>
         </button>
 
@@ -437,11 +461,15 @@ export const StudioHeader: React.FC = () => {
                     : 'bg-[#EBEBED] text-[#52525B]'
               }`}
             >
-              {dsp.boost > 100 && dsp.preset === 'Custom' ? `Boost ${dsp.boost}%` : dsp.preset}
+              {dsp.boost > 100 && dsp.preset === 'Custom'
+                ? `${t('fx.knobBoost')} ${dsp.boost}%`
+                : PRESET_LABEL_KEY[dsp.preset]
+                  ? t(PRESET_LABEL_KEY[dsp.preset]!)
+                  : dsp.preset}
             </span>
           </div>
           <span className="mt-1 text-[11px] font-normal text-[#8E8E96] transition group-hover:text-[#52525B] sm:order-2 sm:mt-0 sm:ml-2 sm:pb-[3px] sm:text-[13px]">
-            BPM
+            {t('header.kpiBpm')}
           </span>
         </button>
       </div>

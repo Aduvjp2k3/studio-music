@@ -169,4 +169,5 @@ export const DEFAULT_SETTINGS: StudioSettings = {
   navExpanded: false,
   apiBaseUrl: '',
   theme: 'light',
+  language: 'en',
 };

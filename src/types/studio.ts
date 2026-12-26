@@ -1,5 +1,7 @@
 export type NavTab = 'deck' | 'vault' | 'downloader' | 'fx' | 'settings';
 
+export type AppLanguage = 'en' | 'vi';
+
 export type VisualizerMode = 'vinyl' | 'oscilloscope' | 'spectrum3d' | 'orbital';
 
 export type TrackSourceType =
@@ -185,4 +187,6 @@ export interface StudioSettings {
   apiBaseUrl: string;
   /** UI color theme: Light Studio or Obsidian Black */
   theme: 'light' | 'black';
+  /** UI language: English ('en') or Vietnamese ('vi') */
+  language: AppLanguage;
 }

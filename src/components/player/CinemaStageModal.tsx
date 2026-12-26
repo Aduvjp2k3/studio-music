@@ -17,8 +17,26 @@ import {
 } from 'lucide-react';
 import { useStudio } from '../../context/StudioContext';
 import { DSP_PRESET_ORDER, VISUALIZER_MODES } from '../../data/mockData';
+import type { TranslationKey } from '../../i18n/translations';
+import type { DspPresetName, VisualizerMode } from '../../types/studio';
 import { VinylTurntableCanvas } from './VinylTurntableCanvas';
 import { WaveformScrubber } from './WaveformScrubber';
+
+const VIZ_LABEL_KEY: Record<VisualizerMode, TranslationKey> = {
+  vinyl: 'deck.vizVinyl',
+  oscilloscope: 'deck.vizOscilloscope',
+  spectrum3d: 'deck.vizSpectrum3d',
+  orbital: 'deck.vizOrbital',
+};
+
+const PRESET_LABEL_KEY: Record<Exclude<DspPresetName, 'Custom'>, TranslationKey> = {
+  Original: 'fx.presetOriginal',
+  'Slowed + Reverb': 'fx.presetSlowedReverb',
+  'Club Bass': 'fx.presetClubBass',
+  'Lo-Fi Tape': 'fx.presetLoFiTape',
+  'Vocal Air': 'fx.presetVocalAir',
+  'Max Boost': 'fx.presetMaxBoost',
+};
 
 export const CinemaStageModal: React.FC = () => {
   const {
@@ -47,9 +65,12 @@ export const CinemaStageModal: React.FC = () => {
     applyDspPreset,
     pushToast,
     openTrackContextMenu,
+    t,
   } = useStudio();
 
   const hasTrack = currentTrack !== null;
+  const presetDisplay =
+    dsp.preset === 'Custom' ? 'Custom' : t(PRESET_LABEL_KEY[dsp.preset]);
 
   const handleCyclePreset = () => {
     const idx = DSP_PRESET_ORDER.indexOf(dsp.preset as (typeof DSP_PRESET_ORDER)[number]);
@@ -124,13 +145,13 @@ export const CinemaStageModal: React.FC = () => {
                 <div className="min-w-0">
                   <div className="flex items-center gap-2">
                     <h2 className="font-display truncate text-[16px] font-bold tracking-tight text-white sm:text-[18px]">
-                      {currentTrack ? currentTrack.title : 'Empty Deck'}
+                      {currentTrack ? currentTrack.title : t('deck.emptyDeck')}
                     </h2>
                     {currentTrack && (
                       <button
                         type="button"
                         onClick={() => void toggleFavorite(currentTrack.id)}
-                        aria-label="Toggle favorite"
+                        aria-label={t('menu.favorite')}
                         className={`cursor-pointer transition ${
                           currentTrack.favorite ? 'text-[#FF5D0A]' : 'text-white/40 hover:text-white'
                         }`}
@@ -144,8 +165,8 @@ export const CinemaStageModal: React.FC = () => {
                   </div>
                   <p className="truncate text-[11.5px] text-white/55 sm:text-[12px]">
                     {currentTrack
-                      ? `${currentTrack.artist} · ${currentTrack.bpm} BPM · FX: ${dsp.preset}`
-                      : 'Paste a link or drop MP3 into your Vault'}
+                      ? `${currentTrack.artist} · ${currentTrack.bpm} BPM · ${t('deck.fx')}: ${presetDisplay}`
+                      : t('deck.emptySubtitle')}
                   </p>
                 </div>
               </div>
@@ -154,7 +175,7 @@ export const CinemaStageModal: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setStageModeOpen(false)}
-                aria-label="Close Cinema Stage Mode"
+                aria-label={t('deck.closeStage')}
                 className="glass-on-dark flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-full text-white/85 transition hover:text-white active:scale-95 sm:hidden"
               >
                 <X className="h-4 w-4" />
@@ -176,7 +197,7 @@ export const CinemaStageModal: React.FC = () => {
                         : 'text-white/65 hover:text-white'
                     }`}
                   >
-                    {m.label}
+                    {t(VIZ_LABEL_KEY[m.id])}
                   </button>
                 );
               })}
@@ -185,12 +206,12 @@ export const CinemaStageModal: React.FC = () => {
             {/* Desktop/Tablet Right Close Controls */}
             <div className="hidden items-center gap-2.5 sm:flex">
               <span className="hidden rounded-full border border-white/10 bg-white/[0.04] px-2.5 py-1 font-mono text-[10.5px] text-white/45 md:inline-block">
-                ESC to exit
+                {t('deck.escToExit')}
               </span>
               <button
                 type="button"
                 onClick={() => setStageModeOpen(false)}
-                aria-label="Close Cinema Stage Mode"
+                aria-label={t('deck.closeStage')}
                 className="glass-on-dark flex h-10 w-10 cursor-pointer items-center justify-center rounded-full text-white/85 transition hover:text-white active:scale-95"
               >
                 <X className="h-4 w-4" />
@@ -255,7 +276,7 @@ export const CinemaStageModal: React.FC = () => {
                     className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-full border border-white/10 bg-white/[0.04] px-3 text-[11.5px] font-semibold text-white/80 transition hover:border-[#FF5D0A]/50 hover:text-white"
                   >
                     <Sliders className="h-3.5 w-3.5 text-[#FF5D0A]" />
-                    <span>{dsp.preset}</span>
+                    <span>{presetDisplay}</span>
                   </button>
                 </div>
 

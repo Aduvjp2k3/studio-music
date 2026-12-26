@@ -51,6 +51,9 @@ export const TopScheduleBar: React.FC = () => {
     openTrackContextMenu,
     settings,
     toggleTheme,
+    language,
+    toggleLanguage,
+    t,
   } = useStudio();
 
   const [notifOpen, setNotifOpen] = useState(false);
@@ -171,19 +174,19 @@ export const TopScheduleBar: React.FC = () => {
                 : 'bg-white/35'
             }`}
           />
-          <span>Live Deck</span>
+          <span>{t('topbar.liveDeck')}</span>
         </button>
 
         {/* Quick Clipboard Paste Pill Button */}
         <button
           type="button"
           onClick={() => void pasteFromClipboard()}
-          title="Read link from clipboard & download MP3 (or press Ctrl+V anywhere)"
-          aria-label="Paste clipboard link"
+          title={t('topbar.pasteLink')}
+          aria-label={t('topbar.pasteLink')}
           className="flex h-[34px] w-[34px] shrink-0 cursor-pointer items-center justify-center gap-2 rounded-full bg-[#222225] text-[12.5px] font-medium text-white/95 transition hover:bg-[#2F2F35] active:scale-[0.98] sm:h-[38px] sm:w-auto sm:px-3.5"
         >
           <ClipboardPaste className="h-3.5 w-3.5 text-[#FF6A1A]" />
-          <span className="hidden whitespace-nowrap sm:inline">Paste Link</span>
+          <span className="hidden whitespace-nowrap sm:inline">{t('topbar.pasteLink')}</span>
         </button>
 
         {/* Vibrant Studio Orange Interactive Track Queue Timeline */}
@@ -195,7 +198,7 @@ export const TopScheduleBar: React.FC = () => {
           <div className="studio-scroll-x relative z-10 flex w-full items-center gap-1.5 sm:gap-2 sm:overflow-visible">
             {queueTracks.length === 0 ? (
               <div className="flex w-full items-center justify-center truncate px-2 text-[11px] font-medium text-white/90 sm:text-[11.5px]">
-                Ready for your music — paste a link or upload an MP3
+                {t('topbar.emptyQueue')}
               </div>
             ) : (
               queueTracks.map((track) => {
@@ -299,22 +302,33 @@ export const TopScheduleBar: React.FC = () => {
         <button
           type="button"
           onClick={playNext}
-          title="Next track"
-          aria-label="Next track"
+          title={t('topbar.nextTrack')}
+          aria-label={t('topbar.nextTrack')}
           className="flex h-[34px] w-[34px] shrink-0 cursor-pointer items-center justify-center rounded-full bg-[#222225] text-white/90 transition hover:bg-[#323236] hover:text-white active:scale-95 sm:h-[38px] sm:w-[38px]"
         >
           <ChevronRight className="h-4 w-4" />
         </button>
       </div>
 
-      {/* Far-Right Utility Actions: Theme Toggle & Activity Bell */}
-      <div className="flex shrink-0 items-center gap-2.5">
+      {/* Far-Right Utility Actions: Language Toggle, Theme Toggle & Activity Bell */}
+      <div className="flex shrink-0 items-center gap-2">
+        {/* 1-Tap EN / VI Language Toggle Pill */}
+        <button
+          type="button"
+          onClick={toggleLanguage}
+          title={t('topbar.switchLanguage')}
+          aria-label={t('topbar.switchLanguage')}
+          className="flex h-[46px] min-w-[46px] cursor-pointer items-center justify-center rounded-full border border-black/[0.04] bg-white px-3 font-display text-[12px] font-extrabold tracking-wider text-[#111112] shadow-[0_2px_12px_rgba(0,0,0,0.05)] transition hover:bg-neutral-50 hover:text-[#FF5D0A] hover:shadow-[0_6px_18px_rgba(0,0,0,0.08)] active:scale-95"
+        >
+          {language.toUpperCase()}
+        </button>
+
         {/* 1-Tap Obsidian Black / Light Studio Theme Toggle */}
         <button
           type="button"
           onClick={toggleTheme}
-          title={settings.theme === 'black' ? 'Switch to Light Studio theme' : 'Switch to Obsidian Black theme'}
-          aria-label={settings.theme === 'black' ? 'Switch to Light theme' : 'Switch to Obsidian Black theme'}
+          title={t('topbar.switchTheme')}
+          aria-label={t('topbar.switchTheme')}
           className="flex h-[46px] w-[46px] cursor-pointer items-center justify-center rounded-full border border-black/[0.04] bg-white text-[#111112] shadow-[0_2px_12px_rgba(0,0,0,0.05)] transition hover:bg-neutral-50 hover:shadow-[0_6px_18px_rgba(0,0,0,0.08)] active:scale-95"
         >
           {settings.theme === 'black' ? (
@@ -356,11 +370,11 @@ export const TopScheduleBar: React.FC = () => {
                 <div className="mb-2.5 flex items-center justify-between px-1">
                   <div className="flex items-center gap-2">
                     <span className="font-display text-sm font-semibold text-[#111112]">
-                      Your Music Activity
+                      {t('topbar.notifications')}
                     </span>
                     {unreadNotificationsCount > 0 && (
                       <span className="rounded-full bg-[#FFF0E8] px-2 py-0.5 text-[10.5px] font-semibold text-[#FF5D0A]">
-                        {unreadNotificationsCount} new
+                        {unreadNotificationsCount}
                       </span>
                     )}
                   </div>
@@ -371,7 +385,7 @@ export const TopScheduleBar: React.FC = () => {
                       className="flex cursor-pointer items-center gap-1 text-[11.5px] font-medium text-[#76767E] transition hover:text-[#111112]"
                     >
                       <Check className="h-3 w-3" />
-                      Mark read
+                      {t('topbar.markAllRead')}
                     </button>
                   )}
                 </div>

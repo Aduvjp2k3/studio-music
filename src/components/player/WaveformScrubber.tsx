@@ -25,6 +25,7 @@ export const WaveformScrubber: React.FC<WaveformScrubberProps> = ({ compact = fa
     setLoopB,
     clearLoop,
     dsp,
+    t,
   } = useStudio();
 
   const trackRef = useRef<HTMLDivElement | null>(null);
@@ -109,8 +110,8 @@ export const WaveformScrubber: React.FC<WaveformScrubberProps> = ({ compact = fa
             type="button"
             disabled={!hasTrack}
             onClick={() => setLoopA(currentTime)}
-            title="Set Loop Point A at current playhead"
-            aria-label="Set Loop A"
+            title={t('deck.setLoopA')}
+            aria-label={t('deck.setLoopA')}
             className={`inline-flex h-[26px] min-w-[28px] cursor-pointer items-center justify-center gap-1 rounded-md border px-2 text-[10px] font-bold tracking-wider transition active:scale-95 disabled:cursor-not-allowed disabled:opacity-40 sm:h-[22px] ${
               hasTrack && loopA !== null
                 ? 'border-[#FF5D0A]/70 bg-[#FF5D0A]/22 text-[#FF8A42]'
@@ -129,8 +130,8 @@ export const WaveformScrubber: React.FC<WaveformScrubberProps> = ({ compact = fa
             type="button"
             disabled={!hasTrack}
             onClick={() => setLoopB(currentTime)}
-            title="Set Loop Point B at current playhead"
-            aria-label="Set Loop B"
+            title={t('deck.setLoopB')}
+            aria-label={t('deck.setLoopB')}
             className={`inline-flex h-[26px] min-w-[28px] cursor-pointer items-center justify-center gap-1 rounded-md border px-2 text-[10px] font-bold tracking-wider transition active:scale-95 disabled:cursor-not-allowed disabled:opacity-40 sm:h-[22px] ${
               hasTrack && loopB !== null
                 ? 'border-[#FF5D0A]/70 bg-[#FF5D0A]/22 text-[#FF8A42]'
@@ -149,8 +150,8 @@ export const WaveformScrubber: React.FC<WaveformScrubberProps> = ({ compact = fa
             <button
               type="button"
               onClick={clearLoop}
-              title="Clear A–B loop"
-              aria-label="Clear loop"
+              title={t('deck.clearLoop')}
+              aria-label={t('deck.clearLoop')}
               className="inline-flex h-[26px] cursor-pointer items-center gap-1 rounded-md border border-white/12 bg-white/[0.06] px-1.5 text-[10px] font-medium text-white/75 transition hover:bg-white/15 hover:text-white sm:h-[22px]"
             >
               <Repeat className="h-2.5 w-2.5 text-[#FF5D0A]" />
@@ -162,7 +163,7 @@ export const WaveformScrubber: React.FC<WaveformScrubberProps> = ({ compact = fa
             <span className="ml-1 hidden rounded-md border border-white/[0.07] bg-white/[0.03] px-2 py-0.5 text-[10px] font-medium tabular-nums text-white/55 md:inline-flex">
               {hasTrack
                 ? `${effectiveBpm} BPM${Math.abs(dsp.speed - 1) > 0.01 ? ` · ${dsp.speed.toFixed(2)}×` : ''}`
-                : 'EMPTY DECK'}
+                : t('deck.emptyDeck')}
             </span>
           )}
         </div>

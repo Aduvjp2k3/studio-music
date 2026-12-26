@@ -30,7 +30,30 @@ import {
 } from 'lucide-react';
 import { useStudio } from '../../context/StudioContext';
 import { DSP_PRESET_ORDER, VAULT_FILTERS, VISUALIZER_MODES } from '../../data/mockData';
-import type { StudioSettings, StudioTrack } from '../../types/studio';
+import type { TranslationKey } from '../../i18n/translations';
+import type { DspPresetName, StudioSettings, StudioTrack, VaultFilter, VisualizerMode } from '../../types/studio';
+
+const VAULT_FILTER_KEY: Record<VaultFilter, TranslationKey> = {
+  All: 'vault.filterAll',
+  MP3s: 'vault.filterMp3s',
+  Favorites: 'vault.filterFavorites',
+};
+
+const VIZ_LABEL_KEY: Record<VisualizerMode, TranslationKey> = {
+  vinyl: 'deck.vizVinyl',
+  oscilloscope: 'deck.vizOscilloscope',
+  spectrum3d: 'deck.vizSpectrum3d',
+  orbital: 'deck.vizOrbital',
+};
+
+const PRESET_KEY: Record<Exclude<DspPresetName, 'Custom'>, TranslationKey> = {
+  Original: 'fx.presetOriginal',
+  'Slowed + Reverb': 'fx.presetSlowedReverb',
+  'Club Bass': 'fx.presetClubBass',
+  'Lo-Fi Tape': 'fx.presetLoFiTape',
+  'Vocal Air': 'fx.presetVocalAir',
+  'Max Boost': 'fx.presetMaxBoost',
+};
 
 function formatTime(sec: number): string {
   if (!Number.isFinite(sec) || sec < 0) return '0:00';
@@ -55,14 +78,17 @@ const SOURCE_BADGE: Record<StudioTrack['sourceType'], { label: string; style: st
   demo: { label: 'DEMO', style: 'bg-[#F4F4F5] text-[#52525B]' },
 };
 
-const BackToDeckButton: React.FC<{ onClick: () => void }> = ({ onClick }) => (
+const BackToDeckButton: React.FC<{ onClick: () => void; label: string }> = ({
+  onClick,
+  label,
+}) => (
   <button
     type="button"
     onClick={onClick}
     className="inline-flex h-10 cursor-pointer items-center gap-1.5 rounded-full border border-black/[0.06] bg-white px-3.5 text-xs font-semibold text-[#111112] shadow-xs transition hover:bg-[#0E0E0F] hover:text-white sm:h-9"
   >
     <ArrowLeft className="h-3.5 w-3.5" />
-    <span>Your Music Deck</span>
+    <span>{label}</span>
   </button>
 );
 
@@ -89,6 +115,7 @@ const VaultView: React.FC = () => {
     openTrackContextMenu,
     isScanningDevice,
     scanDeviceMusic,
+    t,
   } = useStudio();
 
   const [sortBy, setSortBy] = useState<'newest' | 'title' | 'bpm' | 'duration'>('newest');
@@ -126,14 +153,13 @@ const VaultView: React.FC = () => {
       {/* Toolbar */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
-          <BackToDeckButton onClick={() => setActiveTab('deck')} />
+          <BackToDeckButton onClick={() => setActiveTab('deck')} label={t('nav.backToDeck')} />
           <div>
             <h2 className="font-display text-[22px] font-bold tracking-[-0.02em] text-[#111112]">
-              MP3 Track Vault
+              {t('vault.fullTitle')}
             </h2>
             <p className="text-xs text-[#76767E]">
-              {tracks.length} tracks · {tracks.filter((t) => t.sourceType !== 'demo').length}{' '}
-              downloaded / local MP3s
+              {tracks.length} {tracks.length === 1 ? t('vault.track') : t('vault.tracks')}
             </p>
           </div>
         </div>
@@ -145,7 +171,7 @@ const VaultView: React.FC = () => {
               type="text"
               value={vaultSearch}
               onChange={(e) => setVaultSearch(e.target.value)}
-              placeholder="Search title, artist, genre..."
+              placeholder={t('vault.searchPlaceholder')}
               className="h-10 w-full rounded-full border border-black/[0.06] bg-white pr-3 pl-8 text-xs text-[#111112] outline-none transition focus:border-[#FF5D0A] sm:h-9 sm:w-[200px]"
             />
           </div>
@@ -156,10 +182,10 @@ const VaultView: React.FC = () => {
             onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
             className="h-10 cursor-pointer rounded-full border border-black/[0.06] bg-white px-3.5 text-xs font-medium text-[#111112] outline-none sm:h-9"
           >
-            <option value="newest">Sort: Recent</option>
-            <option value="title">Sort: Title A–Z</option>
-            <option value="bpm">Sort: BPM High–Low</option>
-            <option value="duration">Sort: Longest</option>
+            <option value="newest">{t('vault.sortNewest')}</option>
+            <option value="title">{t('vault.sortTitle')}</option>
+            <option value="bpm">{t('vault.sortBpm')}</option>
+            <option value="duration">Duration</option>
           </select>
 
           <button
@@ -173,7 +199,7 @@ const VaultView: React.FC = () => {
             ) : (
               <FolderSearch className="h-3.5 w-3.5 text-[#FF6A1A]" />
             )}
-            <span>{isScanningDevice ? 'Scanning...' : 'Scan Device MP3s'}</span>
+            <span>{isScanningDevice ? t('deck.scanning') : t('deck.scanDevice')}</span>
           </button>
 
           <button
@@ -182,7 +208,7 @@ const VaultView: React.FC = () => {
             className="inline-flex h-10 cursor-pointer items-center gap-1.5 rounded-full border border-black/[0.06] bg-white px-3.5 text-xs font-semibold text-[#111112] transition hover:bg-[#F4F4F5] sm:h-9"
           >
             <Upload className="h-3.5 w-3.5" />
-            <span>Upload</span>
+            <span>{t('vault.uploadMp3')}</span>
           </button>
 
           <button
@@ -191,7 +217,7 @@ const VaultView: React.FC = () => {
             className="inline-flex h-10 cursor-pointer items-center gap-1.5 rounded-full bg-[#FF5D0A] px-4 text-xs font-semibold text-white shadow-[0_8px_18px_rgba(255,93,10,0.28)] transition hover:bg-[#E84900] sm:h-9"
           >
             <ClipboardPaste className="h-3.5 w-3.5" />
-            <span>Paste Link</span>
+            <span>{t('topbar.pasteLink')}</span>
           </button>
         </div>
       </div>
@@ -211,7 +237,7 @@ const VaultView: React.FC = () => {
                   : 'border border-black/[0.05] bg-white text-[#52525B] hover:text-[#111112]'
               }`}
             >
-              {f}
+              {t(VAULT_FILTER_KEY[f])}
             </button>
           );
         })}
@@ -225,10 +251,10 @@ const VaultView: React.FC = () => {
               <Disc3 className="h-6 w-6" />
             </div>
             <p className="mt-3 font-display text-sm font-bold text-[#111112]">
-              {tracks.length === 0 ? 'Your Vault is ready' : 'No tracks match this filter'}
+              {tracks.length === 0 ? t('vault.emptyTitle') : t('vault.noMatches')}
             </p>
             <p className="mt-1 max-w-xs text-xs text-[#76767E]">
-              Upload local .mp3 / .wav files from your device or paste a music link with Ctrl+V.
+              {t('vault.emptySubtitle')}
             </p>
             {tracks.length === 0 && (
               <div className="mt-4 flex flex-wrap items-center justify-center gap-2.5">
@@ -243,7 +269,7 @@ const VaultView: React.FC = () => {
                   ) : (
                     <FolderSearch className="h-3.5 w-3.5" />
                   )}
-                  <span>{isScanningDevice ? 'Scanning...' : 'Scan Device MP3s'}</span>
+                  <span>{isScanningDevice ? t('deck.scanning') : t('deck.scanDevice')}</span>
                 </button>
                 <button
                   type="button"
@@ -251,7 +277,7 @@ const VaultView: React.FC = () => {
                   className="inline-flex h-10 cursor-pointer items-center gap-1.5 rounded-full bg-[#0E0E0F] px-4 text-xs font-semibold text-white transition hover:bg-[#1E1E24]"
                 >
                   <Upload className="h-3.5 w-3.5 text-[#FF6A1A]" />
-                  <span>Upload MP3</span>
+                  <span>{t('vault.uploadMp3')}</span>
                 </button>
                 <button
                   type="button"
@@ -259,7 +285,7 @@ const VaultView: React.FC = () => {
                   className="inline-flex h-10 cursor-pointer items-center gap-1.5 rounded-full border border-black/[0.08] bg-white px-4 text-xs font-semibold text-[#111112] transition hover:border-[#FF5D0A] hover:text-[#FF5D0A]"
                 >
                   <ClipboardPaste className="h-3.5 w-3.5 text-[#FF5D0A]" />
-                  <span>Paste Link</span>
+                  <span>{t('topbar.pasteLink')}</span>
                 </button>
               </div>
             )}
@@ -436,6 +462,7 @@ const DownloaderView: React.FC = () => {
     setActiveTab,
     pushToast,
     openTrackContextMenu,
+    t,
   } = useStudio();
 
   const [batchText, setBatchText] = useState('');
@@ -492,14 +519,13 @@ const DownloaderView: React.FC = () => {
       {/* Toolbar */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
-          <BackToDeckButton onClick={() => setActiveTab('deck')} />
+          <BackToDeckButton onClick={() => setActiveTab('deck')} label={t('nav.backToDeck')} />
           <div>
             <h2 className="font-display text-[22px] font-bold tracking-[-0.02em] text-[#111112]">
-              Clipboard MP3 Downloader
+              {t('downloader.batchTitle')}
             </h2>
             <p className="text-xs text-[#76767E]">
-              Paste YouTube, YouTube Shorts, TikTok, SoundCloud, or direct .mp3 links — extracted at
-              320kbps MP3
+              {t('downloader.batchSubtitle')}
             </p>
           </div>
         </div>
@@ -560,7 +586,7 @@ const DownloaderView: React.FC = () => {
                 className="inline-flex h-10 cursor-pointer items-center gap-2 rounded-full bg-[#0E0E0F] px-5 text-xs font-semibold text-white shadow-sm transition hover:bg-[#FF5D0A]"
               >
                 <Download className="h-3.5 w-3.5" />
-                <span>Download MP3s</span>
+                <span>{t('downloader.batchButton')}</span>
               </button>
             </div>
           </form>
@@ -605,8 +631,8 @@ const DownloaderView: React.FC = () => {
               <div>
                 <h3 className="font-display text-[15px] font-bold text-white">
                   {backendHealth.isOnDeviceNative
-                    ? 'On-Device MP3 Engine · Built-in yt-dlp + ffmpeg'
-                    : 'Local MP3 Engine Diagnostics'}
+                    ? t('downloader.onDeviceEngine')
+                    : t('downloader.engineDiag')}
                 </h3>
                 <p className="text-[11px] text-white/50">
                   {backendHealth.isOnDeviceNative
@@ -625,7 +651,11 @@ const DownloaderView: React.FC = () => {
                     <RefreshCw
                       className={`h-3 w-3 ${isUpdatingExtractor ? 'animate-spin' : ''}`}
                     />
-                    <span>{isUpdatingExtractor ? 'Updating...' : 'Update yt-dlp'}</span>
+                    <span>
+                      {isUpdatingExtractor
+                        ? t('downloader.updatingYtDlp')
+                        : t('downloader.updateYtDlp')}
+                    </span>
                   </button>
                 )}
                 <span
@@ -641,10 +671,10 @@ const DownloaderView: React.FC = () => {
                     }`}
                   />
                   {backendHealth.isOnDeviceNative
-                    ? 'On-Device Ready'
+                    ? t('downloader.onDeviceReadyBadge')
                     : backendHealth.ok
                       ? 'Online'
-                      : 'Browser Vault'}
+                      : t('header.kpiBrowserVault')}
                 </span>
               </div>
             </div>
@@ -694,17 +724,16 @@ const DownloaderView: React.FC = () => {
           <div className="flex flex-1 flex-col rounded-[24px] border border-black/[0.04] bg-white p-5 shadow-[0_2px_14px_rgba(0,0,0,0.03)]">
             <div className="mb-3 flex items-center justify-between">
               <h3 className="font-display text-[15px] font-bold text-[#111112]">
-                Download Queue ({downloadJobs.length})
+                {t('downloader.queueTitle')} ({downloadJobs.length})
               </h3>
-              <span className="text-[11px] text-[#76767E]">Live progress</span>
+              <span className="text-[11px] text-[#76767E]">Live</span>
             </div>
 
             {downloadJobs.length === 0 ? (
-              <div className="flex flex-1 flex-col items-center justify-center rounded-2xl bg-[#F7F7F8] py-10 text-center">
+              <div className="flex flex-1 flex-col items-center justify-center rounded-2xl bg-[#F7F7F8] px-4 py-10 text-center">
                 <Download className="h-6 w-6 text-[#A1A1AA]" />
-                <p className="mt-2 text-xs font-semibold text-[#52525B]">No downloads queued yet</p>
-                <p className="mt-0.5 text-[11px] text-[#8E8E96]">
-                  Paste a link above to watch real-time MP3 extraction
+                <p className="mt-2 text-xs font-semibold text-[#52525B]">
+                  {t('downloader.queueEmpty')}
                 </p>
               </div>
             ) : (
@@ -820,8 +849,7 @@ const FxMasteringView: React.FC = () => {
     audioEngine,
     setActiveTab,
     openTrackContextMenu,
-    isScanningDevice,
-    scanDeviceMusic,
+    t,
   } = useStudio();
 
   const spectrumCanvasRef = useRef<HTMLCanvasElement>(null);
@@ -979,13 +1007,13 @@ const FxMasteringView: React.FC = () => {
       {/* Toolbar */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
-          <BackToDeckButton onClick={() => setActiveTab('deck')} />
+          <BackToDeckButton onClick={() => setActiveTab('deck')} label={t('nav.backToDeck')} />
           <div>
             <h2 className="font-display text-[22px] font-bold tracking-[-0.02em] text-[#111112]">
-              FX &amp; Mastering Console
+              {t('fx.consoleTitle')}
             </h2>
             <p className="text-xs text-[#76767E]">
-              Real-time Web Audio DSP chain · Changes apply instantaneously to live playback
+              {t('fx.consoleSubtitle')}
             </p>
           </div>
         </div>
@@ -997,7 +1025,7 @@ const FxMasteringView: React.FC = () => {
             className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-full border border-black/[0.06] bg-white px-3.5 text-xs font-semibold text-[#111112] transition hover:bg-[#F4F4F5]"
           >
             <RotateCcw className="h-3.5 w-3.5" />
-            <span>Reset Flat</span>
+            <span>{t('fx.resetAll')}</span>
           </button>
           <button
             type="button"
@@ -1005,7 +1033,7 @@ const FxMasteringView: React.FC = () => {
             className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-full bg-[#0E0E0F] px-4 text-xs font-semibold text-white transition hover:bg-[#FF5D0A]"
           >
             <Maximize2 className="h-3.5 w-3.5" />
-            <span>Cinema Stage</span>
+            <span>{t('deck.stage')}</span>
           </button>
         </div>
       </div>
@@ -1046,10 +1074,10 @@ const FxMasteringView: React.FC = () => {
               </div>
               <div>
                 <div className="font-display text-base font-bold text-white/80">
-                  No Track Loaded
+                  {t('fx.noTrackLoaded')}
                 </div>
                 <div className="text-xs text-white/45">
-                  Paste an audio link or upload an MP3 to start monitoring
+                  {t('deck.emptySubtitle')}
                 </div>
               </div>
             </div>
@@ -1124,7 +1152,7 @@ const FxMasteringView: React.FC = () => {
                       : 'bg-white/[0.07] text-white/75 hover:bg-white/14 hover:text-white'
                   }`}
                 >
-                  {preset}
+                  {t(PRESET_KEY[preset])}
                 </button>
               );
             })}
@@ -1144,7 +1172,7 @@ const FxMasteringView: React.FC = () => {
                 dsp.vinylCrackle ? 'bg-[#FF5D0A] shadow-[0_0_8px_#FF5D0A]' : 'bg-white/30'
               }`}
             />
-            <span>Vinyl Crackle</span>
+            <span>{t('fx.crackle')}</span>
           </button>
         </div>
 
@@ -1168,10 +1196,10 @@ const FxMasteringView: React.FC = () => {
                   <div>
                     <div className="flex items-center gap-2 text-[11px] font-bold tracking-wider text-white/90">
                       {s.accent && <Zap className="h-3.5 w-3.5 text-[#FF6A1A]" />}
-                      <span>{s.label}</span>
+                      <span>{s.accent ? t('fx.volumeBoost') : s.label}</span>
                       {s.accent && (
                         <span className="rounded-full bg-[#FF5D0A]/20 px-2 py-[1px] text-[9.5px] font-semibold tracking-normal text-[#FF8547]">
-                          Anti-Clip Limiter
+                          {t('fx.antiClipLimiter')}
                         </span>
                       )}
                     </div>
@@ -1225,7 +1253,7 @@ const FxMasteringView: React.FC = () => {
                       : 'bg-white/[0.07] text-white/70 hover:bg-white/14 hover:text-white'
                   }`}
                 >
-                  {m.label}
+                  {t(VIZ_LABEL_KEY[m.id])}
                 </button>
               );
             })}
@@ -1254,6 +1282,9 @@ const SettingsView: React.FC = () => {
     checkForUpdates,
     setActiveTab,
     pushToast,
+    language,
+    setLanguage,
+    t,
   } = useStudio();
 
   const [apiUrlInput, setApiUrlInput] = useState(settings.apiBaseUrl);
@@ -1300,26 +1331,26 @@ const SettingsView: React.FC = () => {
     onChange: () => void;
   }[] = [
     {
-      label: 'Warm ambient canvas glow',
-      description: 'Subtle warm orange edge atmosphere around the workspace',
+      label: t('settings.ambientGlow'),
+      description: 'YOUR MUSIC warm orange edge glow',
       checked: settings.ambientGlow,
       onChange: () => updateSettings({ ambientGlow: !settings.ambientGlow }),
     },
     {
-      label: 'Global Ctrl+V auto-download',
-      description: 'Automatically start MP3 download when pasting an audio link anywhere',
+      label: t('settings.autoPaste'),
+      description: 'Ctrl+V',
       checked: settings.autoPasteClipboard,
       onChange: () => updateSettings({ autoPasteClipboard: !settings.autoPasteClipboard }),
     },
     {
-      label: 'Auto-spin newly downloaded MP3s',
-      description: 'Load and play extracted MP3s on the Turntable Deck as soon as ready',
+      label: t('settings.autoPlay'),
+      description: t('nav.deck'),
       checked: settings.autoPlayDownloaded,
       onChange: () => updateSettings({ autoPlayDownloaded: !settings.autoPlayDownloaded }),
     },
     {
-      label: 'Expanded navigation rail labels',
-      description: 'Display full section names alongside icons in the left rail',
+      label: t('settings.navLabels'),
+      description: t('nav.expandRail'),
       checked: settings.navExpanded,
       onChange: () => updateSettings({ navExpanded: !settings.navExpanded }),
     },
@@ -1334,74 +1365,103 @@ const SettingsView: React.FC = () => {
     >
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
-          <BackToDeckButton onClick={() => setActiveTab('deck')} />
+          <BackToDeckButton onClick={() => setActiveTab('deck')} label={t('nav.backToDeck')} />
           <div>
             <h2 className="font-display text-[22px] font-bold tracking-[-0.02em] text-[#111112]">
-              Your Music Preferences
+              {t('settings.title')}
             </h2>
             <p className="text-xs text-[#76767E]">
-              Configure MP3 extraction defaults, playback visuals, and clipboard behavior
+              {t('settings.subtitle')}
             </p>
           </div>
         </div>
       </div>
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-        {/* Left Column: Theme Appearance + Workspace Behavior + App Version & Updates */}
+        {/* Left Column: Theme + Language + Workspace Behavior + App Version & Updates */}
         <div className="flex flex-col gap-4">
-          {/* Theme Appearance Switcher Card */}
-          <div className="flex flex-col rounded-[24px] border border-black/[0.04] bg-white p-4 shadow-[0_2px_14px_rgba(0,0,0,0.03)] sm:p-6">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                {settings.theme === 'black' ? (
-                  <Moon className="h-4 w-4 text-[#FF5D0A]" />
-                ) : (
-                  <Sun className="h-4 w-4 text-[#FF5D0A]" />
-                )}
-                <h3 className="font-display text-[15.5px] font-bold text-[#111112]">
-                  Theme Appearance
-                </h3>
+          {/* Theme & Language Paired Row */}
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            {/* Theme Appearance Switcher Card */}
+            <div className="flex flex-col justify-between rounded-[24px] border border-black/[0.04] bg-white p-4 shadow-[0_2px_14px_rgba(0,0,0,0.03)] sm:p-5">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  {settings.theme === 'black' ? (
+                    <Moon className="h-4 w-4 text-[#FF5D0A]" />
+                  ) : (
+                    <Sun className="h-4 w-4 text-[#FF5D0A]" />
+                  )}
+                  <h3 className="font-display text-[14.5px] font-bold text-[#111112]">
+                    {t('settings.themeTitle')}
+                  </h3>
+                </div>
               </div>
-              <span className="rounded-full bg-[#FFF0E8] px-2.5 py-0.5 text-[10.5px] font-semibold text-[#FF5D0A]">
-                {settings.theme === 'black' ? 'Obsidian Black' : 'Light Studio'}
-              </span>
+              <div className="mt-3.5 grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => updateSettings({ theme: 'light' })}
+                  aria-pressed={settings.theme === 'light'}
+                  className={`flex h-10 cursor-pointer items-center justify-center gap-1.5 rounded-full px-2 text-xs font-semibold transition ${
+                    settings.theme === 'light'
+                      ? 'bg-[#FF5D0A] text-white shadow-[0_6px_16px_rgba(255,93,10,0.3)]'
+                      : 'bg-[#F4F4F5] text-[#76767E] hover:text-[#111112]'
+                  }`}
+                >
+                  <Sun className="h-3.5 w-3.5 shrink-0" />
+                  <span className="truncate">{t('settings.themeLight')}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => updateSettings({ theme: 'black' })}
+                  aria-pressed={settings.theme === 'black'}
+                  className={`flex h-10 cursor-pointer items-center justify-center gap-1.5 rounded-full px-2 text-xs font-semibold transition ${
+                    settings.theme === 'black'
+                      ? 'bg-[#FF5D0A] text-white shadow-[0_6px_16px_rgba(255,93,10,0.3)]'
+                      : 'bg-[#F4F4F5] text-[#76767E] hover:text-[#111112]'
+                  }`}
+                >
+                  <Moon className="h-3.5 w-3.5 shrink-0" />
+                  <span className="truncate">{t('settings.themeBlack')}</span>
+                </button>
+              </div>
             </div>
-            <p className="mt-1 text-[11.5px] text-[#76767E]">
-              Switch instantly between crisp daylight studio surfaces and anodized Obsidian Black
-            </p>
-            <div className="mt-3.5 grid grid-cols-2 gap-2.5">
-              <button
-                type="button"
-                onClick={() => {
-                  updateSettings({ theme: 'light' });
-                  pushToast('Switched to Light Studio theme', 'info');
-                }}
-                aria-pressed={settings.theme === 'light'}
-                className={`flex h-11 cursor-pointer items-center justify-center gap-2 rounded-full text-xs font-semibold transition ${
-                  settings.theme === 'light'
-                    ? 'bg-[#FF5D0A] text-white shadow-[0_8px_18px_rgba(255,93,10,0.3)]'
-                    : 'bg-[#F4F4F5] text-[#76767E] hover:text-[#111112]'
-                }`}
-              >
-                <Sun className="h-4 w-4" />
-                <span>Light Studio</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  updateSettings({ theme: 'black' });
-                  pushToast('Switched to Obsidian Black theme', 'info');
-                }}
-                aria-pressed={settings.theme === 'black'}
-                className={`flex h-11 cursor-pointer items-center justify-center gap-2 rounded-full text-xs font-semibold transition ${
-                  settings.theme === 'black'
-                    ? 'bg-[#FF5D0A] text-white shadow-[0_8px_18px_rgba(255,93,10,0.3)]'
-                    : 'bg-[#F4F4F5] text-[#76767E] hover:text-[#111112]'
-                }`}
-              >
-                <Moon className="h-4 w-4" />
-                <span>Obsidian Black</span>
-              </button>
+
+            {/* Language Switcher Card (English / Tiếng Việt) */}
+            <div className="flex flex-col justify-between rounded-[24px] border border-black/[0.04] bg-white p-4 shadow-[0_2px_14px_rgba(0,0,0,0.03)] sm:p-5">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Globe className="h-4 w-4 text-[#FF5D0A]" />
+                  <h3 className="font-display text-[14.5px] font-bold text-[#111112]">
+                    {t('settings.languageTitle')}
+                  </h3>
+                </div>
+              </div>
+              <div className="mt-3.5 grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => setLanguage('en')}
+                  aria-pressed={language === 'en'}
+                  className={`flex h-10 cursor-pointer items-center justify-center rounded-full px-2 text-xs font-semibold transition ${
+                    language === 'en'
+                      ? 'bg-[#FF5D0A] text-white shadow-[0_6px_16px_rgba(255,93,10,0.3)]'
+                      : 'bg-[#F4F4F5] text-[#76767E] hover:text-[#111112]'
+                  }`}
+                >
+                  {t('settings.languageEn')}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setLanguage('vi')}
+                  aria-pressed={language === 'vi'}
+                  className={`flex h-10 cursor-pointer items-center justify-center rounded-full px-2 text-xs font-semibold transition ${
+                    language === 'vi'
+                      ? 'bg-[#FF5D0A] text-white shadow-[0_6px_16px_rgba(255,93,10,0.3)]'
+                      : 'bg-[#F4F4F5] text-[#76767E] hover:text-[#111112]'
+                  }`}
+                >
+                  {t('settings.languageVi')}
+                </button>
+              </div>
             </div>
           </div>
 
@@ -1411,11 +1471,8 @@ const SettingsView: React.FC = () => {
               <SlidersHorizontal className="h-4 w-4 text-[#FF5D0A]" />
               <div>
                 <h3 className="font-display text-[15.5px] font-bold text-[#111112]">
-                  Workspace &amp; Clipboard Behavior
+                  {t('settings.behaviorTitle')}
                 </h3>
-                <p className="text-[11.5px] text-[#76767E]">
-                  Real-time toggles for paste detection, playback flow, and interface atmosphere
-                </p>
               </div>
             </div>
 
@@ -1452,7 +1509,7 @@ const SettingsView: React.FC = () => {
               <div className="flex items-center gap-2">
                 <Smartphone className="h-4 w-4 text-[#FF5D0A]" />
                 <h3 className="font-display text-[15.5px] font-bold text-[#111112]">
-                  App Version &amp; Updates
+                  {t('settings.updatesTitle')}
                 </h3>
               </div>
               <span
@@ -1465,28 +1522,26 @@ const SettingsView: React.FC = () => {
                 }`}
               >
                 {updateInfo.hasUpdate
-                  ? `Update Available · v${updateInfo.latestVersion}`
+                  ? `${t('settings.updateAvailable')} · v${updateInfo.latestVersion}`
                   : updateInfo.checking
-                    ? 'Checking...'
-                    : 'Up to date'}
+                    ? t('settings.checkingUpdates')
+                    : t('settings.upToDate')}
               </span>
             </div>
 
             <div className="mt-3 flex flex-wrap items-center gap-2.5 text-xs text-[#76767E]">
               <span className="inline-flex items-center gap-1.5 rounded-full bg-[#F4F4F5] px-3 py-1 font-mono text-[11.5px] font-semibold text-[#111112]">
-                Current: v{appVersion}
+                v{appVersion}
               </span>
               {updateInfo.latestVersion && (
                 <span className="inline-flex items-center gap-1.5 rounded-full bg-[#F4F4F5] px-3 py-1 font-mono text-[11.5px] font-medium text-[#52525B]">
-                  Latest: v{updateInfo.latestVersion}
+                  → v{updateInfo.latestVersion}
                 </span>
               )}
             </div>
 
             <p className="mt-2.5 text-[11.5px] leading-relaxed text-[#76767E]">
-              Every Android release is signed with the same persistent release key, so downloading a
-              newer <code className="font-mono text-[#111112]">.APK</code> updates YOUR MUSIC in
-              place without losing your saved tracks.
+              {t('settings.inPlaceHint')}
             </p>
 
             <div className="mt-4 flex flex-wrap items-center gap-2.5">
@@ -1497,7 +1552,9 @@ const SettingsView: React.FC = () => {
                 className="inline-flex h-10 cursor-pointer items-center gap-1.5 rounded-full border border-black/[0.08] bg-white px-4 text-xs font-semibold text-[#111112] transition hover:border-[#FF5D0A] hover:text-[#FF5D0A] disabled:opacity-60"
               >
                 <RefreshCw className={`h-3.5 w-3.5 ${updateInfo.checking ? 'animate-spin' : ''}`} />
-                <span>{updateInfo.checking ? 'Checking...' : 'Check for Updates'}</span>
+                <span>
+                  {updateInfo.checking ? t('settings.checkingUpdates') : t('settings.checkUpdates')}
+                </span>
               </button>
 
               <a
@@ -1511,7 +1568,7 @@ const SettingsView: React.FC = () => {
                 }`}
               >
                 <Download className="h-3.5 w-3.5" />
-                <span>Download Update (.APK)</span>
+                <span>{t('settings.downloadUpdateApk')}</span>
               </a>
             </div>
           </div>
@@ -1524,12 +1581,9 @@ const SettingsView: React.FC = () => {
               <div className="flex items-center gap-2">
                 <Volume2 className="h-4 w-4 text-[#FF5D0A]" />
                 <h3 className="font-display text-[15.5px] font-bold text-[#111112]">
-                  Default MP3 Extraction Quality
+                  {t('settings.qualityTitle')}
                 </h3>
               </div>
-              <p className="mt-1 text-[11.5px] text-[#76767E]">
-                Target bitrate for clipboard YouTube, SoundCloud, and audio link downloads
-              </p>
               <div className="mt-3.5 flex flex-wrap gap-2">
                 {qualityOptions.map((opt) => {
                   const active = settings.downloadQuality === opt;
@@ -1539,7 +1593,7 @@ const SettingsView: React.FC = () => {
                       type="button"
                       onClick={() => {
                         updateSettings({ downloadQuality: opt });
-                        pushToast(`Default MP3 quality set to ${opt}`, 'info');
+                        pushToast(`${t('settings.qualityTitle')}: ${opt}`, 'info');
                       }}
                       className={`flex cursor-pointer items-center gap-1.5 rounded-full px-3.5 py-2 text-xs font-semibold transition ${
                         active
@@ -1559,12 +1613,9 @@ const SettingsView: React.FC = () => {
               <div className="flex items-center gap-2">
                 <Sparkles className="h-4 w-4 text-[#FF5D0A]" />
                 <h3 className="font-display text-[15.5px] font-bold text-[#111112]">
-                  Default Deck Visualizer Mode
+                  {t('settings.visualizerTitle')}
                 </h3>
               </div>
-              <p className="mt-1 text-[11.5px] text-[#76767E]">
-                Choose the active 60fps audio-reactive canvas renderer for the Turntable Deck
-              </p>
               <div className="mt-3.5 flex flex-wrap gap-2">
                 {VISUALIZER_MODES.map((m) => {
                   const active = visualizerMode === m.id;
@@ -1574,7 +1625,7 @@ const SettingsView: React.FC = () => {
                       type="button"
                       onClick={() => {
                         setVisualizerMode(m.id);
-                        pushToast(`Visualizer set to ${m.label}`, 'info');
+                        pushToast(t(VIZ_LABEL_KEY[m.id]), 'info');
                       }}
                       className={`h-9 cursor-pointer rounded-full px-3.5 text-xs font-semibold transition ${
                         active
@@ -1582,7 +1633,7 @@ const SettingsView: React.FC = () => {
                           : 'bg-[#F4F4F5] text-[#52525B] hover:text-[#111112]'
                       }`}
                     >
-                      {m.label}
+                      {t(VIZ_LABEL_KEY[m.id])}
                     </button>
                   );
                 })}
@@ -1593,7 +1644,7 @@ const SettingsView: React.FC = () => {
                 <div className="flex items-center gap-2">
                   <Globe className="h-4 w-4 text-[#FF5D0A]" />
                   <h3 className="font-display text-[15.5px] font-bold text-[#111112]">
-                    Companion MP3 Backend URL
+                    {t('settings.backendTitle')}
                   </h3>
                 </div>
                 <span
@@ -1604,18 +1655,14 @@ const SettingsView: React.FC = () => {
                   }`}
                 >
                   {backendHealth.isOnDeviceNative
-                    ? 'On-Device Ready'
+                    ? t('downloader.onDeviceReadyBadge')
                     : backendHealth.ok
-                      ? 'Backend Connected'
-                      : 'Static PWA Mode'}
+                      ? t('header.kpiMp3Ready')
+                      : t('header.kpiBrowserVault')}
                 </span>
               </div>
               <p className="mt-1 text-[11.5px] leading-relaxed text-[#76767E]">
-                In <strong className="text-[#111112]">Static PWA Mode</strong>, local MP3/WAV
-                uploads persist in your device Browser Vault (IndexedDB) and direct{' '}
-                <code>.mp3</code> links play immediately. Enter a hosted companion server URL (or
-                leave blank for local <code>npm run server</code>) for YouTube &amp; SoundCloud
-                320kbps MP3 extraction.
+                {t('settings.backendHint')}
               </p>
 
               <form
@@ -1626,8 +1673,8 @@ const SettingsView: React.FC = () => {
                   type="text"
                   value={apiUrlInput}
                   onChange={(e) => setApiUrlInput(e.target.value)}
-                  placeholder="https://your-studio-server.example.com (blank = local /api)"
-                  aria-label="Companion MP3 Backend URL"
+                  placeholder="https://your-studio-server.example.com"
+                  aria-label={t('settings.backendTitle')}
                   className="h-10 min-w-0 flex-1 rounded-xl border border-black/10 bg-[#F7F7F8] px-3 font-mono text-xs text-[#111112] outline-none transition focus:border-[#FF5D0A]"
                 />
                 <button
@@ -1636,7 +1683,7 @@ const SettingsView: React.FC = () => {
                   className="inline-flex h-10 shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-full bg-[#0E0E0F] px-4 text-xs font-semibold text-white transition hover:bg-[#FF5D0A] disabled:opacity-60"
                 >
                   <RefreshCw className={`h-3.5 w-3.5 ${testingBackend ? 'animate-spin' : ''}`} />
-                  <span>{testingBackend ? 'Testing...' : 'Save & Test'}</span>
+                  <span>{testingBackend ? t('settings.checkingUpdates') : t('settings.saveAndTest')}</span>
                 </button>
               </form>
             </div>

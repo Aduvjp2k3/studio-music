@@ -2,6 +2,17 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Disc3, Zap } from 'lucide-react';
 import { useStudio } from '../../context/StudioContext';
 import { DSP_PRESET_ORDER } from '../../data/mockData';
+import type { TranslationKey } from '../../i18n/translations';
+import type { DspPresetName } from '../../types/studio';
+
+const PRESET_LABEL_KEY: Record<Exclude<DspPresetName, 'Custom'>, TranslationKey> = {
+  Original: 'fx.presetOriginal',
+  'Slowed + Reverb': 'fx.presetSlowedReverb',
+  'Club Bass': 'fx.presetClubBass',
+  'Lo-Fi Tape': 'fx.presetLoFiTape',
+  'Vocal Air': 'fx.presetVocalAir',
+  'Max Boost': 'fx.presetMaxBoost',
+};
 
 interface RotaryKnobProps {
   label: string;
@@ -245,7 +256,7 @@ export interface HardwareFxRackProps {
 }
 
 export const HardwareFxRack: React.FC<HardwareFxRackProps> = ({ compact = false }) => {
-  const { dsp, updateDsp, applyDspPreset } = useStudio();
+  const { dsp, updateDsp, applyDspPreset, t } = useStudio();
 
   return (
     <div
@@ -275,7 +286,7 @@ export const HardwareFxRack: React.FC<HardwareFxRackProps> = ({ compact = false 
                 }`}
               >
                 {isMaxBoost && <Zap className="h-2.5 w-2.5 fill-current" />}
-                <span>{presetName}</span>
+                <span>{t(PRESET_LABEL_KEY[presetName])}</span>
               </button>
             );
           })}
@@ -291,8 +302,8 @@ export const HardwareFxRack: React.FC<HardwareFxRackProps> = ({ compact = false 
           type="button"
           onClick={() => updateDsp({ vinylCrackle: !dsp.vinylCrackle })}
           aria-pressed={dsp.vinylCrackle}
-          title="Toggle analog vinyl surface crackle"
-          className={`inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-full border px-2.5 py-1 text-[10.5px] font-semibold transition active:scale-95 ${
+          title={t('fx.crackle')}
+          className={`inline-flex shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-1 text-[10.5px] font-semibold transition active:scale-95 ${
             dsp.vinylCrackle
               ? 'border-[#FF5D0A]/70 bg-[#FF5D0A]/20 text-white'
               : 'border-white/[0.08] bg-white/[0.03] text-white/55 hover:border-white/20 hover:text-white/85'
@@ -306,14 +317,14 @@ export const HardwareFxRack: React.FC<HardwareFxRackProps> = ({ compact = false 
             }`}
           />
           <Disc3 className="h-3 w-3" />
-          <span>Crackle</span>
+          <span>{t('fx.crackle')}</span>
         </button>
       </div>
 
       {/* 7 Tactile Vertically-Draggable Rotary Hardware Knobs (incl. Volume Boost 100%-300%) */}
       <div className="grid grid-cols-4 gap-y-2.5 sm:grid-cols-7 sm:gap-y-2">
         <RotaryKnob
-          label="LOW"
+          label={t('fx.knobLow')}
           value={dsp.low}
           min={-12}
           max={12}
@@ -324,7 +335,7 @@ export const HardwareFxRack: React.FC<HardwareFxRackProps> = ({ compact = false 
           onChange={(low) => updateDsp({ low })}
         />
         <RotaryKnob
-          label="MID"
+          label={t('fx.knobMid')}
           value={dsp.mid}
           min={-12}
           max={12}
@@ -335,7 +346,7 @@ export const HardwareFxRack: React.FC<HardwareFxRackProps> = ({ compact = false 
           onChange={(mid) => updateDsp({ mid })}
         />
         <RotaryKnob
-          label="HIGH"
+          label={t('fx.knobHigh')}
           value={dsp.high}
           min={-12}
           max={12}
@@ -346,7 +357,7 @@ export const HardwareFxRack: React.FC<HardwareFxRackProps> = ({ compact = false 
           onChange={(high) => updateDsp({ high })}
         />
         <RotaryKnob
-          label="REVERB"
+          label={t('fx.knobReverb')}
           value={dsp.reverb}
           min={0}
           max={1}
@@ -356,7 +367,7 @@ export const HardwareFxRack: React.FC<HardwareFxRackProps> = ({ compact = false 
           onChange={(reverb) => updateDsp({ reverb })}
         />
         <RotaryKnob
-          label="WARMTH"
+          label={t('fx.knobWarmth')}
           value={dsp.warmth}
           min={0}
           max={1}
@@ -366,7 +377,7 @@ export const HardwareFxRack: React.FC<HardwareFxRackProps> = ({ compact = false 
           onChange={(warmth) => updateDsp({ warmth })}
         />
         <RotaryKnob
-          label="SPEED"
+          label={t('fx.knobSpeed')}
           value={dsp.speed}
           min={0.55}
           max={1.45}
@@ -377,7 +388,7 @@ export const HardwareFxRack: React.FC<HardwareFxRackProps> = ({ compact = false 
           onChange={(speed) => updateDsp({ speed })}
         />
         <RotaryKnob
-          label="BOOST"
+          label={t('fx.knobBoost')}
           value={dsp.boost ?? 100}
           min={100}
           max={300}

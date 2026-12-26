@@ -45,6 +45,8 @@ export const ClipboardDownloaderCard: React.FC = () => {
     selectTrack,
     openTrackContextMenu,
     settings,
+    language,
+    t,
   } = useStudio();
 
   const isBlack = settings.theme === 'black';
@@ -115,17 +117,19 @@ export const ClipboardDownloaderCard: React.FC = () => {
   const engineStatus = (() => {
     if (backendHealth.checking) {
       return {
-        label: 'Checking…',
+        label: t('downloader.checking'),
         dotClass: 'bg-[#A1A1AA]',
         pillClass: isBlack
           ? 'bg-[#1A1A20] text-white/60 border-white/[0.08]'
           : 'bg-[#F4F4F6] text-[#76767E] border-black/[0.05]',
-        title: 'Checking local MP3 engine on :3001',
+        title: t('downloader.checking'),
       };
     }
     if (backendHealth.ok && backendHealth.capabilities.ytDlp) {
       return {
-        label: backendHealth.isOnDeviceNative ? 'On-Device yt-dlp Ready' : 'yt-dlp Ready',
+        label: backendHealth.isOnDeviceNative
+          ? t('downloader.onDeviceReady')
+          : t('downloader.ytDlpReady'),
         dotClass: isBlack ? 'bg-emerald-400' : 'bg-[#357A19]',
         pillClass: isBlack
           ? 'bg-emerald-500/15 text-emerald-300 border-emerald-400/25'
@@ -134,27 +138,26 @@ export const ClipboardDownloaderCard: React.FC = () => {
           backendHealth.ytDlpVersion ?? 'installed'
         } · ${
           backendHealth.capabilities.ffmpeg ? '320kbps MP3 via ffmpeg' : 'Audio stream ready'
-        } (click to refresh)`,
+        }`,
       };
     }
     if (backendHealth.ok) {
       return {
-        label: 'Direct MP3 Ready',
+        label: t('downloader.directReady'),
         dotClass: 'bg-[#FF5D0A]',
         pillClass: isBlack
           ? 'bg-[#FF5D0A]/15 text-[#FF884D] border-[#FF5D0A]/30'
           : 'bg-[#FFF3EC] text-[#D94A00] border-[#FF5D0A]/20',
-        title: 'Direct .mp3/.wav URL downloads ready (click to refresh)',
+        title: t('downloader.directReady'),
       };
     }
     return {
-      label: 'Browser Vault Ready',
+      label: t('downloader.browserVaultReady'),
       dotClass: isBlack ? 'bg-amber-400' : 'bg-[#E8A33A]',
       pillClass: isBlack
         ? 'bg-amber-500/15 text-amber-300 border-amber-400/25'
         : 'bg-[#FFF6E8] text-[#9A5B0B] border-[#E8A33A]/30',
-      title:
-        'Browser Vault mode: upload MP3/WAV files or paste direct .mp3 links — they are saved on this device. YouTube/SoundCloud need the companion server (npm run server, or set a Backend URL in Settings).',
+      title: t('downloader.browserModeHint'),
     };
   })();
 
@@ -181,7 +184,7 @@ export const ClipboardDownloaderCard: React.FC = () => {
             <ArrowDownToLine className="h-3.5 w-3.5" strokeWidth={2.2} />
           </span>
           <h2 className="whitespace-nowrap font-display text-[17px] font-bold leading-none tracking-[-0.025em] text-[#111112]">
-            Clipboard to MP3
+            {t('downloader.title')}
           </h2>
         </div>
 
@@ -205,7 +208,7 @@ export const ClipboardDownloaderCard: React.FC = () => {
           </button>
 
           <span
-            title="Press Ctrl+V anywhere in YOUR MUSIC to auto-download a copied audio link"
+            title={t('downloader.ctrlVBadge')}
             className={`hidden items-center gap-1 rounded-full border px-2 py-1 text-[10px] font-medium leading-none xl:inline-flex ${
               isBlack
                 ? 'border-white/[0.08] bg-[#1A1A20] text-white/55'
@@ -213,9 +216,8 @@ export const ClipboardDownloaderCard: React.FC = () => {
             }`}
           >
             <kbd className={`font-sans font-semibold ${isBlack ? 'text-white/90' : 'text-[#111112]'}`}>
-              Ctrl+V
+              {t('downloader.ctrlVBadge')}
             </kbd>
-            <span>anywhere</span>
           </span>
         </div>
       </div>
@@ -238,8 +240,8 @@ export const ClipboardDownloaderCard: React.FC = () => {
             spellCheck={false}
             value={urlInput}
             onChange={(e) => setUrlInput(e.target.value)}
-            placeholder="Paste YouTube, TikTok, SoundCloud, or .mp3 URL..."
-            aria-label="Audio or media URL to download as MP3"
+            placeholder={t('downloader.placeholder')}
+            aria-label={t('downloader.placeholder')}
             className="w-full min-w-0 bg-transparent text-[16px] text-white placeholder-white/40 outline-none sm:text-[12px]"
           />
 
@@ -258,11 +260,11 @@ export const ClipboardDownloaderCard: React.FC = () => {
         <button
           type="button"
           onClick={() => void pasteFromClipboard()}
-          title="Read link from clipboard and start MP3 download"
+          title={t('downloader.paste')}
           className="flex h-[42px] flex-1 shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-[#FF5D0A] px-3 text-[12px] font-semibold text-white shadow-[0_4px_12px_rgba(255,93,10,0.4)] transition hover:bg-[#FF6C1F] active:scale-[0.98] sm:h-[32px] sm:flex-none sm:px-2.5 sm:text-[11.5px]"
         >
           <ClipboardPaste className="h-3.5 w-3.5" strokeWidth={2.1} />
-          <span>Paste</span>
+          <span>{t('downloader.paste')}</span>
         </button>
 
         <button
@@ -275,7 +277,7 @@ export const ClipboardDownloaderCard: React.FC = () => {
           ) : (
             <ArrowDownToLine className="h-3.5 w-3.5" strokeWidth={2} />
           )}
-          <span>Get MP3</span>
+          <span>{t('downloader.getMp3')}</span>
         </button>
       </form>
 
@@ -336,22 +338,15 @@ export const ClipboardDownloaderCard: React.FC = () => {
           </span>
           <p className={`truncate text-[12px] ${isBlack ? 'text-white/65' : 'text-[#3F3F46]'}`}>
             {dragActive ? (
-              <span className="font-semibold text-[#FF5D0A]">Release to import into Vault</span>
+              <span className="font-semibold text-[#FF5D0A]">
+                {language === 'vi' ? 'Thả để thêm vào Kho nhạc' : 'Release to import into Vault'}
+              </span>
             ) : uploading ? (
               <span className={`font-medium ${isBlack ? 'text-white' : 'text-[#111112]'}`}>
-                Uploading local audio…
+                {language === 'vi' ? 'Đang tải tệp âm thanh…' : 'Uploading local audio…'}
               </span>
             ) : (
-              <>
-                Drop{' '}
-                <span className={`font-medium ${isBlack ? 'text-white' : 'text-[#111112]'}`}>
-                  .mp3 / .wav
-                </span>{' '}
-                files here or{' '}
-                <span className="font-semibold text-[#FF5D0A] underline decoration-[#FF5D0A]/40 underline-offset-2">
-                  browse
-                </span>
-              </>
+              <span>{t('downloader.dropHint')}</span>
             )}
           </p>
         </div>
@@ -365,7 +360,7 @@ export const ClipboardDownloaderCard: React.FC = () => {
                 : 'hidden bg-white text-[#9A9AA0] ring-1 ring-black/[0.05] sm:inline-block'
           }`}
         >
-          {offlineMode ? 'Pick files' : 'MP3 · WAV · FLAC'}
+          {offlineMode ? t('downloader.pickFiles') : 'MP3 · WAV · FLAC'}
         </span>
       </div>
 
@@ -378,10 +373,7 @@ export const ClipboardDownloaderCard: React.FC = () => {
               : 'bg-[#FFF8EE] text-[#8A5A14]'
           }`}
         >
-          <span className="font-semibold">Browser Vault mode:</span> upload MP3/WAV files or paste direct{' '}
-          <span className="font-medium">.mp3</span> links — they're saved on this device. YouTube &amp;
-          SoundCloud need the companion server (<code className="font-semibold">npm run server</code> or a
-          Backend URL in Settings).
+          {t('downloader.browserModeHint')}
         </p>
       )}
 
@@ -482,9 +474,11 @@ export const ClipboardDownloaderCard: React.FC = () => {
                         {isError
                           ? job.error || job.stage
                           : isRemoved
-                            ? 'Removed from Vault'
+                            ? t('downloader.removedFromVault')
                             : isDone
-                              ? `${liveTrack?.artist || 'Imported'} · Ready`
+                              ? `${liveTrack?.artist || (language === 'vi' ? 'Đã nhập' : 'Imported')} · ${
+                                  language === 'vi' ? 'Sẵn sàng' : 'Ready'
+                                }`
                               : job.stage}
                       </p>
                     </div>
@@ -511,7 +505,7 @@ export const ClipboardDownloaderCard: React.FC = () => {
                             className="inline-flex cursor-pointer items-center gap-1 rounded-full bg-[#FF5D0A] px-2.5 py-1 text-[10.5px] font-semibold text-white shadow-[0_4px_10px_rgba(255,93,10,0.28)] transition hover:bg-[#E84900]"
                           >
                             <Play className="h-2.5 w-2.5 fill-current" />
-                            <span>Spin</span>
+                            <span>{t('downloader.spin')}</span>
                           </button>
                           {liveTrack.downloadUrl && (
                             <a
@@ -524,7 +518,7 @@ export const ClipboardDownloaderCard: React.FC = () => {
                               }`}
                             >
                               <Download className="h-2.5 w-2.5" />
-                              <span>Save .mp3</span>
+                              <span>{t('downloader.saveMp3')}</span>
                             </a>
                           )}
                         </>
@@ -541,7 +535,7 @@ export const ClipboardDownloaderCard: React.FC = () => {
                           }`}
                         >
                           <RotateCcw className="h-2.5 w-2.5" />
-                          <span>{isRemoved ? 'Re-get' : 'Retry'}</span>
+                          <span>{isRemoved ? t('downloader.reget') : t('downloader.retry')}</span>
                         </button>
                       )}
                     </div>

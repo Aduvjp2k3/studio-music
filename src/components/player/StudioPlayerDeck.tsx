@@ -22,10 +22,18 @@ import {
 } from 'lucide-react';
 import { useStudio } from '../../context/StudioContext';
 import { VISUALIZER_MODES } from '../../data/mockData';
-import type { TrackSourceType } from '../../types/studio';
+import type { TranslationKey } from '../../i18n/translations';
+import type { TrackSourceType, VisualizerMode } from '../../types/studio';
 import { VinylTurntableCanvas } from './VinylTurntableCanvas';
 import { WaveformScrubber } from './WaveformScrubber';
 import { HardwareFxRack } from './HardwareFxRack';
+
+const VIZ_LABEL_KEY: Record<VisualizerMode, TranslationKey> = {
+  vinyl: 'deck.vizVinyl',
+  oscilloscope: 'deck.vizOscilloscope',
+  spectrum3d: 'deck.vizSpectrum3d',
+  orbital: 'deck.vizOrbital',
+};
 
 const SOURCE_BADGE: Record<TrackSourceType, { label: string; accent: string }> = {
   demo: { label: 'YOUR MUSIC', accent: 'border-[#FF5D0A]/35 bg-[#FF5D0A]/14 text-[#FF8C42]' },
@@ -149,6 +157,7 @@ export const StudioPlayerDeck: React.FC = () => {
     uploadLocalFiles,
     isScanningDevice,
     scanDeviceMusic,
+    t,
   } = useStudio();
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -203,7 +212,7 @@ export const StudioPlayerDeck: React.FC = () => {
                   : 'bg-white/25'
               }`}
             />
-            <span>{isPlaying ? 'ON AIR' : 'DECK A'}</span>
+            <span>{isPlaying ? t('deck.onAir') : t('deck.deckA')}</span>
           </span>
 
           {/* Desktop/Tablet 4 Visualizer Mode Selector Pills */}
@@ -221,13 +230,13 @@ export const StudioPlayerDeck: React.FC = () => {
                   role="tab"
                   aria-selected={active}
                   onClick={() => setVisualizerMode(m.id)}
-                  className={`cursor-pointer rounded-full px-2.5 py-1 text-[11px] font-semibold transition ${
+                  className={`cursor-pointer whitespace-nowrap rounded-full px-2.5 py-1 text-[11px] font-semibold transition ${
                     active
                       ? 'bg-[#FF5D0A] text-white shadow-[0_3px_12px_rgba(255,93,10,0.42)]'
                       : 'text-white/55 hover:text-white'
                   }`}
                 >
-                  {m.label}
+                  {t(VIZ_LABEL_KEY[m.id])}
                 </button>
               );
             })}
@@ -239,7 +248,7 @@ export const StudioPlayerDeck: React.FC = () => {
               type="button"
               onClick={handleSaveMp3}
               disabled={!hasTrack}
-              aria-label="Save MP3"
+              aria-label={t('deck.saveMp3')}
               className={`inline-flex h-8 cursor-pointer items-center gap-1 rounded-full border px-2.5 text-[11px] font-semibold transition active:scale-95 disabled:cursor-not-allowed disabled:opacity-45 ${
                 currentTrack?.downloadUrl
                   ? 'border-[#FF5D0A]/50 bg-[#FF5D0A]/16 text-[#FF8C42]'
@@ -253,11 +262,11 @@ export const StudioPlayerDeck: React.FC = () => {
             <button
               type="button"
               onClick={() => setStageModeOpen(true)}
-              aria-label="Open Cinema Stage Mode"
+              aria-label={t('deck.stage')}
               className="inline-flex h-8 cursor-pointer items-center gap-1 rounded-full border border-white/10 bg-white/[0.05] px-2.5 text-[11px] font-semibold text-white/85 transition active:scale-95"
             >
               <Maximize2 className="h-3.5 w-3.5 text-[#FF5D0A]" />
-              <span>Stage</span>
+              <span>{t('deck.stage')}</span>
             </button>
           </div>
         </div>
@@ -283,7 +292,7 @@ export const StudioPlayerDeck: React.FC = () => {
                     : 'text-white/60 hover:text-white'
                 }`}
               >
-                {m.label}
+                {t(VIZ_LABEL_KEY[m.id])}
               </button>
             );
           })}
@@ -297,28 +306,28 @@ export const StudioPlayerDeck: React.FC = () => {
             disabled={!hasTrack}
             title={
               currentTrack?.downloadUrl
-                ? `Save ${currentTrack.title} as .mp3`
-                : 'Load an audio track to export .mp3'
+                ? `${t('deck.saveMp3')}: ${currentTrack.title}`
+                : t('deck.saveMp3')
             }
-            className={`inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-full border px-3 text-[11px] font-semibold transition active:scale-95 disabled:cursor-not-allowed disabled:opacity-45 ${
+            className={`inline-flex h-8 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full border px-3 text-[11px] font-semibold transition active:scale-95 disabled:cursor-not-allowed disabled:opacity-45 ${
               currentTrack?.downloadUrl
                 ? 'border-[#FF5D0A]/50 bg-[#FF5D0A]/16 text-[#FF8C42] hover:bg-[#FF5D0A]/26'
                 : 'border-white/10 bg-white/[0.04] text-white/75 hover:border-white/20 hover:text-white'
             }`}
           >
             <Download className="h-3.5 w-3.5" />
-            <span>Save .MP3</span>
+            <span>{t('deck.saveMp3')}</span>
           </button>
 
           <button
             type="button"
             onClick={() => setStageModeOpen(true)}
-            title="Open Fullscreen Cinema Stage Visualizer"
-            aria-label="Open Cinema Stage Mode"
-            className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-full border border-white/10 bg-white/[0.05] px-3 text-[11px] font-semibold text-white/85 transition hover:border-white/25 hover:bg-white/10 hover:text-white active:scale-95"
+            title={t('header.openCinemaStage')}
+            aria-label={t('header.openCinemaStage')}
+            className="inline-flex h-8 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full border border-white/10 bg-white/[0.05] px-3 text-[11px] font-semibold text-white/85 transition hover:border-white/25 hover:bg-white/10 hover:text-white active:scale-95"
           >
             <Maximize2 className="h-3.5 w-3.5 text-[#FF5D0A]" />
-            <span>Stage</span>
+            <span>{t('deck.stage')}</span>
           </button>
         </div>
       </div>
@@ -417,10 +426,10 @@ export const StudioPlayerDeck: React.FC = () => {
             </div>
             <div className="max-w-[270px] sm:max-w-none">
               <p className="font-display text-[15px] font-bold tracking-tight text-white sm:text-[16px]">
-                Ready for Your Music
+                {t('deck.emptyTitle')}
               </p>
               <p className="mt-0.5 text-[11.5px] leading-snug text-white/55">
-                Scan MP3s on your device, upload files, or paste a link
+                {t('deck.emptySubtitle')}
               </p>
             </div>
             <div className="mt-0.5 flex flex-wrap items-center justify-center gap-2">
@@ -435,7 +444,7 @@ export const StudioPlayerDeck: React.FC = () => {
                 ) : (
                   <FolderSearch className="h-3.5 w-3.5" />
                 )}
-                <span>{isScanningDevice ? 'Scanning...' : 'Scan Device MP3s'}</span>
+                <span>{isScanningDevice ? t('deck.scanning') : t('deck.scanDevice')}</span>
               </button>
               <button
                 type="button"
@@ -443,7 +452,7 @@ export const StudioPlayerDeck: React.FC = () => {
                 className="inline-flex min-h-[38px] cursor-pointer items-center gap-1.5 rounded-full border border-white/15 bg-white/[0.08] px-3.5 py-1.5 text-[12px] font-semibold text-white/90 backdrop-blur-md transition hover:border-white/25 hover:bg-white/14 active:scale-95"
               >
                 <Upload className="h-3.5 w-3.5 text-[#FF8C42]" />
-                <span>Upload Files</span>
+                <span>{t('deck.uploadFiles')}</span>
               </button>
               <button
                 type="button"
@@ -451,7 +460,7 @@ export const StudioPlayerDeck: React.FC = () => {
                 className="inline-flex min-h-[38px] cursor-pointer items-center gap-1.5 rounded-full border border-white/15 bg-white/[0.08] px-3.5 py-1.5 text-[12px] font-semibold text-white/90 backdrop-blur-md transition hover:border-white/25 hover:bg-white/14 active:scale-95"
               >
                 <ClipboardPaste className="h-3.5 w-3.5 text-[#FF8C42]" />
-                <span>Paste Link</span>
+                <span>{t('deck.pasteLink')}</span>
               </button>
             </div>
           </div>
@@ -460,7 +469,7 @@ export const StudioPlayerDeck: React.FC = () => {
         {/* Bottom-Left Subtle Tactile Hint */}
         {hasTrack && visualizerMode === 'vinyl' && (
           <span className="pointer-events-none absolute bottom-2 left-3 z-20 text-[9.5px] font-medium tracking-wide text-white/35 sm:bottom-2.5 sm:left-3.5 sm:text-[10px]">
-            Drag platter to scratch · Click to spin
+            {t('deck.scratchHint')}
           </span>
         )}
 
@@ -623,7 +632,7 @@ export const StudioPlayerDeck: React.FC = () => {
             }`}
           >
             <Sliders className="h-3.5 w-3.5" />
-            <span>FX</span>
+            <span>{t('deck.fx')}</span>
           </button>
         </div>
       </div>

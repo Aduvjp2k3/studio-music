@@ -2,50 +2,51 @@ import React, { useMemo } from 'react';
 import { motion } from 'framer-motion';
 import { ArrowLeft, Disc3, Download, Music, SlidersHorizontal, Sun } from 'lucide-react';
 import { useStudio } from '../../context/StudioContext';
+import type { TranslationKey } from '../../i18n/translations';
 import type { NavTab } from '../../types/studio';
 
 interface NavItemConfig {
   id: NavTab;
-  label: string;
-  shortLabel: string;
+  labelKey: TranslationKey;
+  shortLabelKey: TranslationKey;
   renderIcon: () => React.ReactNode;
 }
 
 const NAV_ITEMS: NavItemConfig[] = [
   {
     id: 'deck',
-    label: 'Your Music Deck',
-    shortLabel: 'Deck',
+    labelKey: 'nav.deck',
+    shortLabelKey: 'nav.deckShort',
     renderIcon: () => <Disc3 className="h-[19px] w-[19px] stroke-[1.85]" />,
   },
   {
     id: 'vault',
-    label: 'MP3 Vault',
-    shortLabel: 'Vault',
+    labelKey: 'nav.vault',
+    shortLabelKey: 'nav.vaultShort',
     renderIcon: () => <Music className="h-[18px] w-[18px] stroke-[1.8]" />,
   },
   {
     id: 'downloader',
-    label: 'Clipboard Downloader',
-    shortLabel: 'MP3',
+    labelKey: 'nav.downloader',
+    shortLabelKey: 'nav.downloaderShort',
     renderIcon: () => <Download className="h-[18px] w-[18px] stroke-[1.8]" />,
   },
   {
     id: 'fx',
-    label: 'FX & Mastering',
-    shortLabel: 'FX',
+    labelKey: 'nav.fx',
+    shortLabelKey: 'nav.fxShort',
     renderIcon: () => <SlidersHorizontal className="h-[18px] w-[18px] stroke-[1.8]" />,
   },
   {
     id: 'settings',
-    label: 'Settings',
-    shortLabel: 'Prefs',
+    labelKey: 'nav.settings',
+    shortLabelKey: 'nav.settingsShort',
     renderIcon: () => <Sun className="h-[18px] w-[18px] stroke-[1.8]" />,
   },
 ];
 
 export const LeftNavRail: React.FC = () => {
-  const { activeTab, setActiveTab, settings, updateSettings, downloadJobs } = useStudio();
+  const { activeTab, setActiveTab, settings, updateSettings, downloadJobs, t } = useStudio();
 
   const hasActiveDownload = useMemo(
     () =>
@@ -81,12 +82,12 @@ export const LeftNavRail: React.FC = () => {
             onClick={handleBackOrToggle}
             title={
               activeTab !== 'deck'
-                ? 'Back to Your Music Deck'
+                ? t('nav.backToDeck')
                 : isExpanded
-                  ? 'Collapse navigation'
-                  : 'Expand navigation labels'
+                  ? t('nav.collapseRail')
+                  : t('nav.expandRail')
             }
-            aria-label={activeTab !== 'deck' ? 'Back to Your Music Deck' : 'Toggle navigation rail'}
+            aria-label={activeTab !== 'deck' ? t('nav.backToDeck') : t('nav.expandRail')}
             className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-full text-[#111112] transition hover:bg-white hover:shadow-[0_2px_10px_rgba(0,0,0,0.05)]"
           >
             <ArrowLeft
@@ -102,13 +103,14 @@ export const LeftNavRail: React.FC = () => {
           {NAV_ITEMS.map((item) => {
             const isActive = activeTab === item.id;
             const showDownloadPulse = item.id === 'downloader' && hasActiveDownload;
+            const label = t(item.labelKey);
             return (
               <div key={item.id} className="group relative flex items-center">
                 <button
                   type="button"
                   onClick={() => setActiveTab(item.id)}
                   aria-current={isActive ? 'page' : undefined}
-                  aria-label={item.label}
+                  aria-label={label}
                   className={`relative flex h-[46px] cursor-pointer items-center rounded-full transition-colors duration-200 ${
                     isExpanded
                       ? 'w-full justify-start gap-3 px-3.5'
@@ -141,7 +143,7 @@ export const LeftNavRail: React.FC = () => {
                         isActive ? 'text-white' : 'text-[#111112]'
                       }`}
                     >
-                      {item.label}
+                      {label}
                     </span>
                   )}
 
@@ -159,7 +161,7 @@ export const LeftNavRail: React.FC = () => {
                     role="tooltip"
                     className="pointer-events-none absolute left-full z-50 ml-3 translate-x-1 rounded-full bg-[#0E0E0F] px-2.5 py-1 text-[11.5px] font-medium text-white opacity-0 shadow-lg transition-all duration-150 group-hover:translate-x-0 group-hover:opacity-100 whitespace-nowrap"
                   >
-                    {item.label}
+                    {label}
                   </span>
                 )}
               </div>
@@ -182,7 +184,7 @@ export const LeftNavRail: React.FC = () => {
               type="button"
               onClick={() => setActiveTab(item.id)}
               aria-current={isActive ? 'page' : undefined}
-              aria-label={item.label}
+              aria-label={t(item.labelKey)}
               className={`relative flex min-h-[46px] min-w-[54px] flex-1 cursor-pointer flex-col items-center justify-center gap-0.5 rounded-full px-2 py-1 transition-colors ${
                 isActive ? 'text-white' : 'text-white/60 hover:text-white'
               }`}
@@ -199,7 +201,7 @@ export const LeftNavRail: React.FC = () => {
                 {item.renderIcon()}
               </span>
               <span className="relative z-10 text-[10px] leading-none font-semibold tracking-tight">
-                {item.shortLabel}
+                {t(item.shortLabelKey)}
               </span>
 
               {showDownloadPulse && (

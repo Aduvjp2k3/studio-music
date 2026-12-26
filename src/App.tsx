@@ -24,6 +24,7 @@ export default function App() {
     deleteTrack,
     trackContextMenu,
     closeTrackContextMenu,
+    t,
     toasts,
     dismissToast,
   } = useStudio();
@@ -181,7 +182,7 @@ export default function App() {
                 <button
                   type="button"
                   onClick={closeTrackContextMenu}
-                  aria-label="Close track menu"
+                  aria-label={t('menu.close')}
                   className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white/10 text-white/75 transition active:scale-95"
                 >
                   <X className="h-4 w-4" />
@@ -205,12 +206,12 @@ export default function App() {
                   {isMenuTrackPlaying ? (
                     <>
                       <Pause className="h-4 w-4 text-[#FF5D0A]" />
-                      <span>Pause</span>
+                      <span>{t('menu.pause')}</span>
                     </>
                   ) : (
                     <>
                       <Play className="h-4 w-4 text-[#FF5D0A]" />
-                      <span>Play</span>
+                      <span>{t('menu.play')}</span>
                     </>
                   )}
                 </button>
@@ -229,7 +230,7 @@ export default function App() {
                       menuTrack.favorite ? 'fill-[#FF5D0A] text-[#FF5D0A]' : 'text-white/70'
                     }`}
                   />
-                  <span>{menuTrack.favorite ? 'Remove Favorite' : 'Favorite'}</span>
+                  <span>{menuTrack.favorite ? t('menu.removeFavorite') : t('menu.favorite')}</span>
                 </button>
 
                 {menuTrack.downloadUrl && (
@@ -241,7 +242,7 @@ export default function App() {
                     className="flex min-h-[46px] w-full items-center gap-3 rounded-2xl px-3.5 text-left text-[14px] font-medium text-white/95 transition hover:bg-white/10 active:bg-white/15"
                   >
                     <Download className="h-4 w-4 text-white/70" />
-                    <span>Save .MP3</span>
+                    <span>{t('menu.saveMp3')}</span>
                   </a>
                 )}
 
@@ -257,7 +258,7 @@ export default function App() {
                   className="flex min-h-[48px] w-full items-center gap-3 rounded-2xl bg-[#FF453A]/10 px-3.5 text-left text-[14px] font-semibold text-[#FF5A4E] transition hover:bg-[#FF453A]/20 active:bg-[#FF453A]/25"
                 >
                   <Trash2 className="h-4 w-4 shrink-0" />
-                  <span>Remove Track</span>
+                  <span>{t('menu.removeTrack')}</span>
                 </button>
               </div>
             </motion.div>
@@ -312,12 +313,12 @@ export default function App() {
               {isMenuTrackPlaying ? (
                 <>
                   <Pause className="h-3.5 w-3.5 text-[#FF5D0A]" />
-                  <span>Pause</span>
+                  <span>{t('menu.pause')}</span>
                 </>
               ) : (
                 <>
                   <Play className="h-3.5 w-3.5 text-[#FF5D0A]" />
-                  <span>Play</span>
+                  <span>{t('menu.play')}</span>
                 </>
               )}
             </button>
@@ -337,7 +338,7 @@ export default function App() {
                   menuTrack.favorite ? 'fill-[#FF5D0A] text-[#FF5D0A]' : 'text-white/65'
                 }`}
               />
-              <span>{menuTrack.favorite ? 'Remove Favorite' : 'Favorite'}</span>
+              <span>{menuTrack.favorite ? t('menu.removeFavorite') : t('menu.favorite')}</span>
             </button>
 
             {/* Save .MP3 (when track has a downloadable URL) */}
@@ -350,7 +351,7 @@ export default function App() {
                 className="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-[12.5px] font-medium text-white/90 transition hover:bg-white/10 hover:text-white"
               >
                 <Download className="h-3.5 w-3.5 text-white/65" />
-                <span>Save .MP3</span>
+                <span>{t('menu.saveMp3')}</span>
               </a>
             )}
 
@@ -367,7 +368,7 @@ export default function App() {
               className="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-[12.5px] font-semibold text-[#FF5A4E] transition hover:bg-[#FF453A]/15"
             >
               <Trash2 className="h-3.5 w-3.5 shrink-0" />
-              <span>Remove Track</span>
+              <span>{t('menu.removeTrack')}</span>
             </button>
           </motion.div>
         )}

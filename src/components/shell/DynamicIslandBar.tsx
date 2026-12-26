@@ -64,6 +64,7 @@ export const DynamicIslandBar: React.FC = () => {
     markNotificationRead,
     isScanningDevice,
     scanDeviceMusic,
+    t,
   } = useStudio();
 
   const [expanded, setExpanded] = useState(false);
@@ -148,8 +149,8 @@ export const DynamicIslandBar: React.FC = () => {
       <button
         type="button"
         onClick={() => void pasteFromClipboard()}
-        aria-label="Paste audio link from clipboard"
-        title="Paste Link"
+        aria-label={t('topbar.pasteLink')}
+        title={t('topbar.pasteLink')}
         className="flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-full border border-white/10 bg-[#111113] text-[#FF6A1A] shadow-[0_6px_18px_rgba(0,0,0,0.2)] transition hover:bg-[#1C1C20] active:scale-95"
       >
         <ClipboardPaste className="h-[17px] w-[17px]" />
@@ -203,12 +204,12 @@ export const DynamicIslandBar: React.FC = () => {
         <div className="min-w-0 flex-1 text-left">
           {isScanningDevice ? (
             <div className="truncate text-[12px] font-semibold tracking-[-0.01em] text-[#FF8A4C]">
-              Scanning device MP3s...
+              {t('island.scanning')}
             </div>
           ) : activeJob ? (
             <div className="flex items-center gap-1.5">
               <span className="truncate text-[12px] font-semibold tracking-[-0.01em] text-white tabular-nums">
-                Downloading {Math.round(activeJob.progress)}%
+                {t('island.downloading')} {Math.round(activeJob.progress)}%
               </span>
             </div>
           ) : currentTrack ? (
@@ -222,7 +223,7 @@ export const DynamicIslandBar: React.FC = () => {
             </div>
           ) : (
             <div className="truncate text-[12px] font-semibold tracking-[-0.01em] text-white/95">
-              Dynamic Deck · Tap
+              {t('island.compactEmpty')}
             </div>
           )}
         </div>
@@ -300,11 +301,11 @@ export const DynamicIslandBar: React.FC = () => {
               <div className="mb-2.5 flex items-center justify-between px-1">
                 <div className="flex items-center gap-2">
                   <span className="font-display text-sm font-semibold text-[#111112]">
-                    Your Music Activity
+                    {t('topbar.notifications')}
                   </span>
                   {unreadNotificationsCount > 0 && (
                     <span className="rounded-full bg-[#FFF0E8] px-2 py-0.5 text-[10.5px] font-semibold text-[#FF5D0A]">
-                      {unreadNotificationsCount} new
+                      {unreadNotificationsCount}
                     </span>
                   )}
                 </div>
@@ -315,7 +316,7 @@ export const DynamicIslandBar: React.FC = () => {
                     className="flex cursor-pointer items-center gap-1 text-[11.5px] font-medium text-[#76767E] transition hover:text-[#111112]"
                   >
                     <Check className="h-3 w-3" />
-                    Mark read
+                    {t('topbar.markAllRead')}
                   </button>
                 )}
               </div>
@@ -589,10 +590,10 @@ export const DynamicIslandBar: React.FC = () => {
                     <Disc3 className="h-6 w-6" />
                   </div>
                   <h3 className="mt-2.5 font-display text-[15.5px] font-bold text-white">
-                    Ready for Your Music
+                    {t('island.readyTitle')}
                   </h3>
                   <p className="mt-0.5 text-xs text-white/55">
-                    Scan MP3s already on your device, upload audio files, or paste a link.
+                    {t('island.readySubtitle')}
                   </p>
                   <button
                     type="button"
@@ -605,7 +606,7 @@ export const DynamicIslandBar: React.FC = () => {
                     ) : (
                       <FolderSearch className="h-4 w-4" />
                     )}
-                    <span>{isScanningDevice ? 'Scanning Device MP3s...' : 'Scan Device MP3s'}</span>
+                    <span>{isScanningDevice ? t('deck.scanning') : t('deck.scanDevice')}</span>
                   </button>
                   <div className="mt-2.5 grid grid-cols-2 gap-2.5">
                     <button
@@ -614,7 +615,7 @@ export const DynamicIslandBar: React.FC = () => {
                       className="flex h-10 cursor-pointer items-center justify-center gap-1.5 rounded-full border border-white/12 bg-white/[0.08] px-4 text-xs font-semibold text-white transition hover:bg-white/15"
                     >
                       <Upload className="h-3.5 w-3.5 text-[#FF6A1A]" />
-                      <span>Upload MP3</span>
+                      <span>{t('vault.uploadMp3')}</span>
                     </button>
                     <button
                       type="button"
@@ -624,7 +625,7 @@ export const DynamicIslandBar: React.FC = () => {
                       className="flex h-10 cursor-pointer items-center justify-center gap-1.5 rounded-full border border-white/12 bg-white/[0.08] px-4 text-xs font-semibold text-white transition hover:bg-white/15"
                     >
                       <ClipboardPaste className="h-3.5 w-3.5 text-[#FF6A1A]" />
-                      <span>Paste Link</span>
+                      <span>{t('deck.pasteLink')}</span>
                     </button>
                   </div>
                 </div>
@@ -635,11 +636,11 @@ export const DynamicIslandBar: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setExpanded(false)}
-                  aria-label="Collapse Dynamic Island"
+                  aria-label={t('island.close')}
                   className="inline-flex h-7 cursor-pointer items-center gap-1 rounded-full bg-white/[0.08] px-3.5 text-[11px] font-medium text-white/65 transition hover:bg-white/15 hover:text-white"
                 >
                   <X className="h-3 w-3" />
-                  <span>Close</span>
+                  <span>{t('island.close')}</span>
                 </button>
               </div>
             </motion.div>

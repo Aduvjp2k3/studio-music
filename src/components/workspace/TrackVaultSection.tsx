@@ -18,7 +18,14 @@ import {
 } from 'lucide-react';
 import { useStudio } from '../../context/StudioContext';
 import { VAULT_FILTERS } from '../../data/mockData';
-import type { StudioTrack, TrackSourceType } from '../../types/studio';
+import type { StudioTrack, TrackSourceType, VaultFilter } from '../../types/studio';
+import type { TranslationKey } from '../../i18n/translations';
+
+const FILTER_LABEL_KEY: Record<VaultFilter, TranslationKey> = {
+  All: 'vault.filterAll',
+  MP3s: 'vault.filterMp3s',
+  Favorites: 'vault.filterFavorites',
+};
 
 const SOURCE_BADGE: Record<
   TrackSourceType,
@@ -94,6 +101,7 @@ export const TrackVaultSection: React.FC = () => {
     scanDeviceMusic,
     setActiveTab,
     settings,
+    t,
   } = useStudio();
 
   const isBlack = settings.theme === 'black';
@@ -160,9 +168,10 @@ export const TrackVaultSection: React.FC = () => {
     }
   };
 
+  const trackUnit = tracks.length === 1 ? t('vault.track') : t('vault.tracks');
   const countLabel = isFiltered
-    ? `${filteredTracks.length} of ${tracks.length} tracks`
-    : `${tracks.length} ${tracks.length === 1 ? 'track' : 'tracks'}`;
+    ? `${filteredTracks.length} / ${tracks.length} ${trackUnit}`
+    : `${tracks.length} ${trackUnit}`;
 
   return (
     <section
@@ -181,14 +190,14 @@ export const TrackVaultSection: React.FC = () => {
       >
         <div className="flex items-center justify-between gap-2">
           <div className="flex min-w-0 items-baseline gap-2">
-            <h2 className="font-display text-[17px] font-bold leading-none tracking-[-0.025em] text-[#111112]">
-              Your Vault
+            <h2 className="truncate font-display text-[17px] font-bold leading-none tracking-[-0.025em] text-[#111112]">
+              {t('vault.title')}
             </h2>
             <button
               type="button"
               onClick={isFiltered ? resetFilters : undefined}
-              title={isFiltered ? 'Reset vault filters' : undefined}
-              className={`truncate text-[12px] underline underline-offset-[3px] transition-colors ${
+              title={isFiltered ? t('vault.clearFilters') : undefined}
+              className={`shrink-0 text-[12px] underline underline-offset-[3px] transition-colors ${
                 isBlack
                   ? 'text-white/50 decoration-white/25'
                   : 'text-[#9A9AA0] decoration-[#CFCFD5]'
@@ -204,9 +213,9 @@ export const TrackVaultSection: React.FC = () => {
                 type="button"
                 disabled={isScanningDevice}
                 onClick={() => void scanDeviceMusic()}
-                aria-label="Scan device for MP3 files"
-                title="Scan device for downloaded MP3s"
-                className={`inline-flex h-[30px] shrink-0 cursor-pointer items-center gap-1.5 rounded-full border px-2.5 text-[11px] font-semibold transition hover:bg-[#FF5D0A] hover:text-white active:scale-[0.98] disabled:cursor-wait disabled:opacity-75 ${
+                aria-label={t('deck.scanDevice')}
+                title={t('deck.scanDevice')}
+                className={`inline-flex h-[30px] shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 text-[11px] font-semibold transition hover:bg-[#FF5D0A] hover:text-white active:scale-[0.98] disabled:cursor-wait disabled:opacity-75 ${
                   isBlack
                     ? 'border-[#FF5D0A]/30 bg-[#FF5D0A]/15 text-[#FF8547]'
                     : 'border-[#FF5D0A]/20 bg-[#FFF3EB] text-[#D94A00]'
@@ -217,7 +226,7 @@ export const TrackVaultSection: React.FC = () => {
                 ) : (
                   <FolderSearch className="h-3 w-3" strokeWidth={2.2} />
                 )}
-                <span>{isScanningDevice ? 'Scanning…' : 'Scan MP3s'}</span>
+                <span>{isScanningDevice ? t('deck.scanning') : t('vault.scanMp3s')}</span>
               </button>
             )}
 
@@ -250,8 +259,8 @@ export const TrackVaultSection: React.FC = () => {
                         setSearchOpen(false);
                       }
                     }}
-                    placeholder="Filter vault…"
-                    aria-label="Search tracks in vault"
+                    placeholder={t('vault.searchPlaceholder')}
+                    aria-label={t('vault.searchPlaceholder')}
                     className={`w-full min-w-0 bg-transparent text-[11.5px] outline-none ${
                       isBlack
                         ? 'text-white placeholder-white/40'
@@ -298,8 +307,8 @@ export const TrackVaultSection: React.FC = () => {
             <button
               type="button"
               onClick={() => setActiveTab('vault')}
-              aria-label="Open full MP3 Vault view"
-              title="Open full MP3 Vault"
+              aria-label={t('vault.fullTitle')}
+              title={t('vault.fullTitle')}
               className={`flex h-[30px] w-[30px] cursor-pointer items-center justify-center rounded-full transition ${
                 isBlack
                   ? 'bg-[#1B1B22] text-white/80 hover:bg-[#FF5D0A] hover:text-white'
@@ -343,7 +352,7 @@ export const TrackVaultSection: React.FC = () => {
                       : 'bg-[#F5F5F7] font-normal text-[#52525B] hover:bg-[#EBEBEF] hover:text-[#111112]'
                 }`}
               >
-                <span>{filter}</span>
+                <span>{t(FILTER_LABEL_KEY[filter])}</span>
                 {badgeNum !== null && (
                   <span
                     className={`rounded-full px-1.5 py-[1px] text-[9.5px] font-semibold tabular-nums ${
@@ -389,10 +398,10 @@ export const TrackVaultSection: React.FC = () => {
                 <Disc3 className="h-5 w-5 text-[#FF5D0A]" />
               </span>
               <p className="mt-3 font-display text-[14px] font-semibold text-white">
-                Your Vault is ready
+                {t('vault.emptyTitle')}
               </p>
               <p className="mt-1 max-w-[260px] text-[11.5px] leading-relaxed text-white/55">
-                Scan your device for downloaded MP3s, upload audio files, or paste a music link.
+                {t('vault.emptySubtitle')}
               </p>
               <div className="mt-3.5 flex flex-wrap items-center justify-center gap-2">
                 <button
@@ -406,7 +415,7 @@ export const TrackVaultSection: React.FC = () => {
                   ) : (
                     <FolderSearch className="h-3.5 w-3.5" strokeWidth={2.2} />
                   )}
-                  <span>{isScanningDevice ? 'Scanning…' : 'Scan Device MP3s'}</span>
+                  <span>{isScanningDevice ? t('deck.scanning') : t('deck.scanDevice')}</span>
                 </button>
                 <button
                   type="button"
@@ -414,7 +423,7 @@ export const TrackVaultSection: React.FC = () => {
                   className="inline-flex min-h-[40px] cursor-pointer items-center gap-1.5 rounded-full border border-white/12 bg-white/10 px-3.5 text-[12px] font-semibold text-white transition hover:bg-white/18 active:scale-[0.98]"
                 >
                   <UploadCloud className="h-3.5 w-3.5" strokeWidth={2.2} />
-                  <span>Upload MP3</span>
+                  <span>{t('vault.uploadMp3')}</span>
                 </button>
                 <button
                   type="button"
@@ -422,7 +431,7 @@ export const TrackVaultSection: React.FC = () => {
                   className="inline-flex min-h-[40px] cursor-pointer items-center gap-1.5 rounded-full border border-white/12 bg-white/10 px-3.5 text-[12px] font-semibold text-white transition hover:bg-white/18 active:scale-[0.98]"
                 >
                   <ClipboardPaste className="h-3.5 w-3.5" strokeWidth={2.1} />
-                  <span>Paste Link</span>
+                  <span>{t('deck.pasteLink')}</span>
                 </button>
               </div>
             </div>
@@ -442,18 +451,10 @@ export const TrackVaultSection: React.FC = () => {
                 <Disc3 className="h-5 w-5" />
               </span>
               <p className="mt-2.5 font-display text-[13.5px] font-semibold text-[#111112]">
-                {vaultFilter === 'MP3s'
-                  ? 'No downloaded MP3s yet'
-                  : vaultFilter === 'Favorites'
-                    ? 'No favorite tracks yet'
-                    : 'No tracks match your filter'}
+                {t('vault.noMatches')}
               </p>
               <p className="mt-1 max-w-[250px] text-[11.5px] leading-relaxed text-[#76767E]">
-                {vaultFilter === 'MP3s'
-                  ? 'Paste a YouTube, SoundCloud, or .mp3 link above, or drop audio files right in.'
-                  : vaultFilter === 'Favorites'
-                    ? 'Tap the heart on any track to pin it here.'
-                    : 'Try a different search or clear your filters.'}
+                {t('vault.emptySubtitle')}
               </p>
               <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
                 {vaultFilter === 'MP3s' && (
@@ -463,7 +464,7 @@ export const TrackVaultSection: React.FC = () => {
                     className="inline-flex cursor-pointer items-center gap-1.5 rounded-full bg-[#FF5D0A] px-3.5 py-1.5 text-[11.5px] font-semibold text-white shadow-[0_6px_14px_rgba(255,93,10,0.28)] transition hover:bg-[#E84900]"
                   >
                     <ClipboardPaste className="h-3.5 w-3.5" />
-                    <span>Paste Link</span>
+                    <span>{t('deck.pasteLink')}</span>
                   </button>
                 )}
                 {isFiltered && (
@@ -476,7 +477,7 @@ export const TrackVaultSection: React.FC = () => {
                         : 'bg-[#111112] text-white hover:bg-[#27272A]'
                     }`}
                   >
-                    Show all tracks
+                    {t('vault.clearFilters')}
                   </button>
                 )}
               </div>
@@ -635,11 +636,9 @@ export const TrackVaultSection: React.FC = () => {
                       void toggleFavorite(track.id);
                     }}
                     aria-label={
-                      track.favorite
-                        ? `Remove ${track.title} from favorites`
-                        : `Favorite ${track.title}`
+                      track.favorite ? t('menu.removeFavorite') : t('menu.favorite')
                     }
-                    title={track.favorite ? 'Remove from favorites' : 'Add to favorites'}
+                    title={track.favorite ? t('menu.removeFavorite') : t('menu.favorite')}
                     className={`flex h-7 w-7 cursor-pointer items-center justify-center rounded-full transition ${
                       track.favorite
                         ? 'text-[#FF5D0A] hover:bg-[#FF5D0A]/15'
@@ -660,8 +659,8 @@ export const TrackVaultSection: React.FC = () => {
                       href={track.downloadUrl}
                       download={`${toSafeFilename(track.title)}.mp3`}
                       onClick={(e) => e.stopPropagation()}
-                      aria-label={`Download ${track.title} as MP3`}
-                      title="Save .mp3"
+                      aria-label={t('menu.saveMp3')}
+                      title={t('menu.saveMp3')}
                       className={`flex h-7 w-7 items-center justify-center rounded-full text-white shadow-xs transition hover:scale-105 hover:bg-[#FF5D0A] ${
                         isBlack ? 'bg-white/14' : 'bg-[#111112]'
                       }`}
@@ -677,8 +676,8 @@ export const TrackVaultSection: React.FC = () => {
                       e.stopPropagation();
                       void deleteTrack(track.id);
                     }}
-                    aria-label={`Remove ${track.title}`}
-                    title="Remove track"
+                    aria-label={t('menu.removeTrack')}
+                    title={t('menu.removeTrack')}
                     className={`hidden h-7 w-7 cursor-pointer items-center justify-center rounded-full transition lg:flex ${
                       isBlack
                         ? 'text-white/45 hover:bg-red-500/15 hover:text-red-400'

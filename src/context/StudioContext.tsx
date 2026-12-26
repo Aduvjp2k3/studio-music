@@ -15,6 +15,7 @@ import {
   generateWaveformPeaks,
 } from '../data/mockData';
 import type {
+  AppLanguage,
   AppUpdateInfo,
   BackendHealth,
   BackendTrackPayload,
@@ -73,6 +74,7 @@ import {
   fetchCoverAsDataUrl,
   generateUniqueTrackCover,
 } from '../utils/id3Art';
+import { translate, type TranslationKey } from '../i18n/translations';
 
 const SETTINGS_STORAGE_KEY = 'studio.settings.v1';
 const DEVICE_TRACKS_STORAGE_KEY = 'studio.deviceTracks.v1';
@@ -179,11 +181,23 @@ interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
 }
 
+function detectDefaultLanguage(): AppLanguage {
+  if (typeof navigator !== 'undefined' && navigator.language?.toLowerCase().startsWith('vi')) {
+    return 'vi';
+  }
+  return 'en';
+}
+
 function loadStoredSettings(): StudioSettings {
-  if (typeof window === 'undefined') return DEFAULT_SETTINGS;
+  const defaultLang = detectDefaultLanguage();
+  if (typeof window === 'undefined') {
+    return { ...DEFAULT_SETTINGS, language: defaultLang };
+  }
   try {
     const raw = window.localStorage.getItem(SETTINGS_STORAGE_KEY);
-    if (!raw) return DEFAULT_SETTINGS;
+    if (!raw) {
+      return { ...DEFAULT_SETTINGS, language: defaultLang };
+    }
     const parsed = JSON.parse(raw) as Partial<StudioSettings>;
     return {
       ...DEFAULT_SETTINGS,
@@ -191,9 +205,11 @@ function loadStoredSettings(): StudioSettings {
       userAvatar: DEFAULT_SETTINGS.userAvatar,
       apiBaseUrl: typeof parsed.apiBaseUrl === 'string' ? parsed.apiBaseUrl : '',
       theme: parsed.theme === 'black' ? 'black' : 'light',
+      language:
+        parsed.language === 'vi' || parsed.language === 'en' ? parsed.language : defaultLang,
     };
   } catch {
-    return DEFAULT_SETTINGS;
+    return { ...DEFAULT_SETTINGS, language: defaultLang };
   }
 }
 
@@ -350,6 +366,10 @@ export interface StudioContextValue {
   settings: StudioSettings;
   updateSettings: (patch: Partial<StudioSettings>) => void;
   toggleTheme: () => void;
+  language: AppLanguage;
+  setLanguage: (lang: AppLanguage) => void;
+  toggleLanguage: () => void;
+  t: (key: TranslationKey) => string;
   toasts: ToastMessage[];
   pushToast: (text: string, type?: ToastMessage['type']) => void;
   dismissToast: (id: string) => void;
@@ -1038,6 +1058,12 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       // Ignore transient position state errors
     }
   }, [currentTrack, currentTime, duration, isPlaying, dsp.speed]);
+
+  // Sync UI language to <html lang="...">
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    document.documentElement.lang = settings.language;
+  }, [settings.language]);
 
   // Sync Obsidian Black / Light Studio theme to document root, <meta theme-color>, and Android status bar
   useEffect(() => {
@@ -2307,6 +2333,29 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     });
   }, []);
 
+  const setLanguage = useCallback((lang: AppLanguage) => {
+    setSettings((prev) => {
+      if (prev.language === lang) return prev;
+      const next = { ...prev, language: lang };
+      saveStoredSettings(next);
+      return next;
+    });
+  }, []);
+
+  const toggleLanguage = useCallback(() => {
+    setSettings((prev) => {
+      const nextLang: AppLanguage = prev.language === 'vi' ? 'en' : 'vi';
+      const next = { ...prev, language: nextLang };
+      saveStoredSettings(next);
+      return next;
+    });
+  }, []);
+
+  const t = useCallback(
+    (key: TranslationKey) => translate(settings.language, key),
+    [settings.language],
+  );
+
   const value: StudioContextValue = {
     activeTab,
     setActiveTab,
@@ -2389,6 +2438,10 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     settings,
     updateSettings,
     toggleTheme,
+    language: settings.language,
+    setLanguage,
+    toggleLanguage,
+    t,
     toasts,
     pushToast,
     dismissToast,
