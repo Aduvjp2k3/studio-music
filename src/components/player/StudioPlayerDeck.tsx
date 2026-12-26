@@ -152,7 +152,6 @@ export const StudioPlayerDeck: React.FC = () => {
   } = useStudio();
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
-  const fpsTextRef = useRef<HTMLSpanElement | null>(null);
   const [fxOpen, setFxOpen] = useState(() =>
     typeof window !== 'undefined' ? window.innerWidth >= 640 : true,
   );
@@ -194,27 +193,18 @@ export const StudioPlayerDeck: React.FC = () => {
     >
       {/* Row 1: Hardware Top Console Strip (Mode Switcher + Export + Stage Mode) */}
       <div className="mb-2.5 flex shrink-0 flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
-        <div className="flex min-w-0 items-center justify-between gap-2 sm:justify-start sm:gap-2">
-          {/* Hardware Live Status LED + Zero-Rerender Live FPS Telemetry Pill */}
-          <div className="flex shrink-0 items-center gap-1.5">
-            <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-white/[0.08] bg-white/[0.03] px-2.5 py-1 text-[10px] font-bold tracking-[0.12em] text-white/75 uppercase">
-              <span
-                className={`h-2 w-2 rounded-full ${
-                  isPlaying
-                    ? 'animate-pulse bg-[#FF5D0A] shadow-[0_0_8px_rgba(255,93,10,0.95)]'
-                    : 'bg-white/25'
-                }`}
-              />
-              <span>{isPlaying ? 'ON AIR' : 'DECK A'}</span>
-            </span>
-
+        <div className="flex min-w-0 items-center justify-between gap-2 sm:justify-start sm:gap-2.5">
+          {/* Hardware Live Status LED */}
+          <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-white/[0.08] bg-white/[0.03] px-2.5 py-1 text-[10px] font-bold tracking-[0.12em] text-white/75 uppercase">
             <span
-              title="Live Hardware Canvas Refresh Rate"
-              className="inline-flex shrink-0 items-center rounded-full border border-white/[0.08] bg-[#09090B] px-2 py-1 font-mono text-[9.5px] font-semibold tabular-nums tracking-wider text-[#FF8C42]"
-            >
-              <span ref={fpsTextRef}>60 FPS</span>
-            </span>
-          </div>
+              className={`h-2 w-2 rounded-full ${
+                isPlaying
+                  ? 'animate-pulse bg-[#FF5D0A] shadow-[0_0_8px_rgba(255,93,10,0.95)]'
+                  : 'bg-white/25'
+              }`}
+            />
+            <span>{isPlaying ? 'ON AIR' : 'DECK A'}</span>
+          </span>
 
           {/* Desktop/Tablet 4 Visualizer Mode Selector Pills */}
           <div
@@ -344,7 +334,6 @@ export const StudioPlayerDeck: React.FC = () => {
           speed={dsp.speed}
           onScratchDelta={hasTrack ? nudgeScratch : undefined}
           onTogglePlay={hasTrack ? togglePlay : undefined}
-          fpsRef={fpsTextRef}
         />
 
         {/* Subtle Corner Dark Scrim so Track Plaque Stays Crisp Across All 4 Visualizers */}

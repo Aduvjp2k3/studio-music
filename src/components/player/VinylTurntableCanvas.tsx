@@ -11,8 +11,6 @@ export interface VinylTurntableCanvasProps {
   speed: number;
   onScratchDelta?: (deltaSec: number) => void;
   onTogglePlay?: () => void;
-  onFpsSample?: (fps: number) => void;
-  fpsRef?: React.RefObject<HTMLSpanElement | null>;
   stageMode?: boolean;
   className?: string;
 }
@@ -44,8 +42,6 @@ export const VinylTurntableCanvas: React.FC<VinylTurntableCanvasProps> = ({
   speed,
   onScratchDelta,
   onTogglePlay,
-  onFpsSample,
-  fpsRef,
   stageMode = false,
   className = '',
 }) => {
@@ -63,8 +59,6 @@ export const VinylTurntableCanvas: React.FC<VinylTurntableCanvasProps> = ({
     stageMode,
     onScratchDelta,
     onTogglePlay,
-    onFpsSample,
-    fpsRef,
   });
   propsRef.current = {
     mode,
@@ -75,8 +69,6 @@ export const VinylTurntableCanvas: React.FC<VinylTurntableCanvasProps> = ({
     stageMode,
     onScratchDelta,
     onTogglePlay,
-    onFpsSample,
-    fpsRef,
   };
 
   // Offscreen cover image cache
@@ -158,8 +150,6 @@ export const VinylTurntableCanvas: React.FC<VinylTurntableCanvasProps> = ({
 
     let rafId = 0;
     let lastTs = performance.now();
-    let fpsWindowStart = lastTs;
-    let fpsFrameCount = 0;
 
     // Cache main 2D context once (zero per-frame lookup overhead)
     const mainCtx = canvas.getContext('2d', { alpha: true });
@@ -984,20 +974,6 @@ export const VinylTurntableCanvas: React.FC<VinylTurntableCanvasProps> = ({
       const dt = Math.min(0.05, Math.max(0.001, (nowMs - lastTs) / 1000));
       lastTs = nowMs;
       const nowSec = nowMs / 1000;
-
-      // Rolling FPS telemetry updated once every 600ms directly in DOM (zero React re-renders!)
-      fpsFrameCount += 1;
-      const fpsElapsed = nowMs - fpsWindowStart;
-      if (fpsElapsed >= 600) {
-        const measuredFps = Math.max(1, Math.min(240, Math.round((fpsFrameCount * 1000) / fpsElapsed)));
-        const targetSpan = propsRef.current.fpsRef?.current;
-        if (targetSpan) {
-          targetSpan.textContent = `${measuredFps} FPS`;
-        }
-        propsRef.current.onFpsSample?.(measuredFps);
-        fpsFrameCount = 0;
-        fpsWindowStart = nowMs;
-      }
 
       if (mainCtx) {
         mainCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
