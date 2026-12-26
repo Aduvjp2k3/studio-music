@@ -1,5 +1,8 @@
 FROM node:22-slim
 
+LABEL org.opencontainers.image.source="https://github.com/Aduvjp2k3/studio-music"
+LABEL org.opencontainers.image.description="YOUR MUSIC cloud yt-dlp + ffmpeg MP3 backend"
+
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
         python3 \
