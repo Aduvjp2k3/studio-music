@@ -99,8 +99,14 @@ function patchAndroidManifest() {
       '\n        <service\n' +
       '            android:name=".MediaPlaybackService"\n' +
       '            android:exported="false"\n' +
+      '            android:stopWithTask="false"\n' +
       '            android:foregroundServiceType="mediaPlayback" />\n';
     xml = xml.replace('</application>', `${serviceDecl}    </application>`);
+  } else if (!xml.includes('android:stopWithTask="false"')) {
+    xml = xml.replace(
+      'android:name=".MediaPlaybackService"',
+      'android:name=".MediaPlaybackService"\n            android:stopWithTask="false"',
+    );
   }
 
   fs.writeFileSync(manifestPath, xml, 'utf8');
@@ -1421,6 +1427,7 @@ import android.media.MediaMetadata;
 import android.media.session.MediaSession;
 import android.media.session.PlaybackState;
 import android.net.Uri;
+import android.net.wifi.WifiManager;
 import android.os.Build;
 import android.os.IBinder;
 import android.os.PowerManager;
@@ -1446,9 +1453,11 @@ public class MediaPlaybackService extends Service {
     public static final String EXTRA_SPEED = "speed";
 
     private static volatile boolean playingActive = false;
+    private static volatile boolean serviceRunning = false;
 
     private MediaSession mediaSession;
     private PowerManager.WakeLock wakeLock;
+    private WifiManager.WifiLock wifiLock;
     private Bitmap defaultArtwork;
     private String lastCoverUrl = "";
     private Bitmap lastCoverBitmap = null;
@@ -1466,9 +1475,18 @@ public class MediaPlaybackService extends Service {
         return playingActive;
     }
 
+    public static void setPlayingActive(boolean active) {
+        playingActive = active;
+    }
+
+    public static boolean isServiceRunning() {
+        return serviceRunning;
+    }
+
     @Override
     public void onCreate() {
         super.onCreate();
+        serviceRunning = true;
         createNotificationChannel();
         defaultArtwork = BitmapFactory.decodeResource(getResources(), R.mipmap.ic_launcher);
 
@@ -1512,6 +1530,18 @@ public class MediaPlaybackService extends Service {
             if (pm != null) {
                 wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "YourMusic::MediaPlaybackWakeLock");
                 wakeLock.setReferenceCounted(false);
+            }
+        } catch (Exception ignored) {
+        }
+
+        try {
+            WifiManager wm = (WifiManager) getApplicationContext().getSystemService(WIFI_SERVICE);
+            if (wm != null) {
+                int mode = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
+                    ? WifiManager.WIFI_MODE_FULL_LOW_LATENCY
+                    : WifiManager.WIFI_MODE_FULL_HIGH_PERF;
+                wifiLock = wm.createWifiLock(mode, "YourMusic::MediaPlaybackWifiLock");
+                wifiLock.setReferenceCounted(false);
             }
         } catch (Exception ignored) {
         }
@@ -1615,6 +1645,17 @@ public class MediaPlaybackService extends Service {
             }
         }
 
+        if (wifiLock != null) {
+            try {
+                if (currentIsPlaying && !wifiLock.isHeld()) {
+                    wifiLock.acquire();
+                } else if (!currentIsPlaying && wifiLock.isHeld()) {
+                    wifiLock.release();
+                }
+            } catch (Exception ignored) {
+            }
+        }
+
         if (mediaSession != null) {
             MediaMetadata.Builder meta = new MediaMetadata.Builder()
                 .putString(MediaMetadata.METADATA_KEY_TITLE, currentTitle)
@@ -1681,6 +1722,7 @@ public class MediaPlaybackService extends Service {
             .setContentTitle(currentTitle)
             .setContentText(currentArtist)
             .setSubText(currentAlbum)
+            .setCategory(Notification.CATEGORY_TRANSPORT)
             .setContentIntent(buildContentPendingIntent())
             .setVisibility(Notification.VISIBILITY_PUBLIC)
             .setOngoing(currentIsPlaying)
@@ -1762,11 +1804,27 @@ public class MediaPlaybackService extends Service {
     }
 
     @Override
+    public void onTaskRemoved(Intent rootIntent) {
+        if (!playingActive) {
+            stopForeground(true);
+            stopSelf();
+        }
+        super.onTaskRemoved(rootIntent);
+    }
+
+    @Override
     public void onDestroy() {
         playingActive = false;
+        serviceRunning = false;
         if (wakeLock != null && wakeLock.isHeld()) {
             try {
                 wakeLock.release();
+            } catch (Exception ignored) {
+            }
+        }
+        if (wifiLock != null && wifiLock.isHeld()) {
+            try {
+                wifiLock.release();
             } catch (Exception ignored) {
             }
         }
@@ -1798,6 +1856,7 @@ function patchNativeMediaSessionPlugin() {
 import android.Manifest;
 import android.content.Intent;
 import android.os.Build;
+import androidx.core.app.ActivityCompat;
 import androidx.core.content.ContextCompat;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.PermissionState;
@@ -1806,7 +1865,6 @@ import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
 import com.getcapacitor.annotation.Permission;
-import com.getcapacitor.annotation.PermissionCallback;
 import java.lang.ref.WeakReference;
 
 @CapacitorPlugin(
@@ -1841,25 +1899,46 @@ public class NativeMediaSessionPlugin extends Plugin {
 
     @PluginMethod
     public void updateState(PluginCall call) {
+        boolean playing = Boolean.TRUE.equals(call.getBoolean("isPlaying", false));
+
+        // Update playingActive SYNCHRONOUSLY before starting the foreground service or
+        // requesting permissions so MainActivity / BackgroundAwareWebView immediately keep
+        // playback alive across multitasking swipes and app switches.
+        MediaPlaybackService.setPlayingActive(playing);
+
+        sendUpdateToService(call, playing);
+
+        if (!playing) {
+            MainActivity.syncWebViewVisibilityIfBackgrounded();
+        }
+
+        // Request Android 13+ notification permission non-blockingly so the lockscreen/notification
+        // controller appears without ever blocking or pausing background foreground playback.
         if (
-            Build.VERSION.SDK_INT >= 33
+            playing
+            && Build.VERSION.SDK_INT >= 33
             && !askedNotificationPermission
             && getPermissionState("notifications") != PermissionState.GRANTED
+            && getActivity() != null
         ) {
             askedNotificationPermission = true;
-            requestPermissionForAlias("notifications", call, "notificationPermissionCallback");
-            return;
+            try {
+                ActivityCompat.requestPermissions(
+                    getActivity(),
+                    new String[] { Manifest.permission.POST_NOTIFICATIONS },
+                    9101
+                );
+            } catch (Exception ignored) {
+            }
         }
-        sendUpdateToService(call);
     }
 
-    @PermissionCallback
-    private void notificationPermissionCallback(PluginCall call) {
-        sendUpdateToService(call);
-    }
-
-    private void sendUpdateToService(PluginCall call) {
+    private void sendUpdateToService(PluginCall call, boolean playing) {
         try {
+            if (!playing && !MediaPlaybackService.isServiceRunning()) {
+                call.resolve();
+                return;
+            }
             Intent intent = new Intent(getContext(), MediaPlaybackService.class);
             intent.setAction(MediaPlaybackService.ACTION_UPDATE);
             intent.putExtra(MediaPlaybackService.EXTRA_TITLE, call.getString("title", "YOUR MUSIC"));
@@ -1868,7 +1947,6 @@ public class NativeMediaSessionPlugin extends Plugin {
             intent.putExtra(MediaPlaybackService.EXTRA_COVER_URL, call.getString("coverUrl", ""));
             double durSec = call.getDouble("durationSec", 180.0);
             double posSec = call.getDouble("positionSec", 0.0);
-            boolean playing = Boolean.TRUE.equals(call.getBoolean("isPlaying", false));
             double rate = call.getDouble("playbackRate", 1.0);
 
             intent.putExtra(MediaPlaybackService.EXTRA_DURATION_MS, Math.round(durSec * 1000.0));
@@ -1889,6 +1967,8 @@ public class NativeMediaSessionPlugin extends Plugin {
 
     @PluginMethod
     public void stopService(PluginCall call) {
+        MediaPlaybackService.setPlayingActive(false);
+        MainActivity.syncWebViewVisibilityIfBackgrounded();
         try {
             Intent intent = new Intent(getContext(), MediaPlaybackService.class);
             intent.setAction(MediaPlaybackService.ACTION_STOP);
@@ -1915,6 +1995,79 @@ public class NativeMediaSessionPlugin extends Plugin {
   console.log('[prepare-android] Generated NativeMediaSessionPlugin.java');
 }
 
+function patchBackgroundAwareWebView() {
+  fs.mkdirSync(JAVA_PKG_DIR, { recursive: true });
+  const webViewPath = path.join(JAVA_PKG_DIR, 'BackgroundAwareWebView.java');
+
+  const webViewJava = `package com.aduvjp2k3.yourmusic;
+
+import android.content.Context;
+import android.util.AttributeSet;
+import android.view.View;
+import com.getcapacitor.CapacitorWebView;
+
+/**
+ * Custom CapacitorWebView that keeps Chromium's audio/video/WebAudio pipeline awake
+ * when the user swipes to multitasking, returns to the home screen, or switches to
+ * another app while music is actively playing in MediaPlaybackService.
+ */
+public class BackgroundAwareWebView extends CapacitorWebView {
+    private int realWindowVisibility = View.VISIBLE;
+
+    public BackgroundAwareWebView(Context context, AttributeSet attrs) {
+        super(context, attrs);
+    }
+
+    @Override
+    protected void onWindowVisibilityChanged(int visibility) {
+        realWindowVisibility = visibility;
+        if (visibility != View.VISIBLE && MediaPlaybackService.isPlayingActive()) {
+            super.onWindowVisibilityChanged(View.VISIBLE);
+            return;
+        }
+        super.onWindowVisibilityChanged(visibility);
+    }
+
+    @Override
+    public void onPause() {
+        if (MediaPlaybackService.isPlayingActive()) {
+            return;
+        }
+        super.onPause();
+    }
+
+    public void syncRealVisibilityIfIdle() {
+        if (!MediaPlaybackService.isPlayingActive() && realWindowVisibility != View.VISIBLE) {
+            super.onWindowVisibilityChanged(realWindowVisibility);
+        }
+    }
+}
+`;
+
+  fs.writeFileSync(webViewPath, webViewJava, 'utf8');
+
+  // Override Capacitor's main bridge layout so BridgeActivity instantiates BackgroundAwareWebView
+  const layoutDir = path.join(RES_DIR, 'layout');
+  fs.mkdirSync(layoutDir, { recursive: true });
+  const layoutPath = path.join(layoutDir, 'capacitor_bridge_layout_main.xml');
+  const layoutXml = `<?xml version="1.0" encoding="utf-8"?>
+<androidx.coordinatorlayout.widget.CoordinatorLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    tools:context="com.getcapacitor.BridgeActivity">
+
+    <com.aduvjp2k3.yourmusic.BackgroundAwareWebView
+        android:id="@+id/webview"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent" />
+
+</androidx.coordinatorlayout.widget.CoordinatorLayout>
+`;
+  fs.writeFileSync(layoutPath, layoutXml, 'utf8');
+  console.log('[prepare-android] Generated BackgroundAwareWebView.java & capacitor_bridge_layout_main.xml');
+}
+
 function patchMainActivityInsets() {
   fs.mkdirSync(JAVA_PKG_DIR, { recursive: true });
   const activityPath = path.join(JAVA_PKG_DIR, 'MainActivity.java');
@@ -1929,18 +2082,65 @@ import android.view.Display;
 import android.view.View;
 import android.view.Window;
 import android.view.WindowManager;
+import android.webkit.WebView;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsCompat;
 import androidx.core.view.WindowInsetsControllerCompat;
 import com.getcapacitor.BridgeActivity;
+import java.lang.ref.WeakReference;
 
 public class MainActivity extends BridgeActivity {
     private static volatile boolean blackThemeActive = false;
+    private static WeakReference<MainActivity> activeActivity = new WeakReference<>(null);
 
     public static void setBlackThemeActive(boolean isBlack) {
         blackThemeActive = isBlack;
+    }
+
+    public static void syncWebViewVisibilityIfBackgrounded() {
+        MainActivity act = activeActivity.get();
+        if (act == null) return;
+        act.runOnUiThread(() -> {
+            try {
+                if (act.bridge != null && act.bridge.getWebView() instanceof BackgroundAwareWebView) {
+                    ((BackgroundAwareWebView) act.bridge.getWebView()).syncRealVisibilityIfIdle();
+                }
+            } catch (Exception ignored) {
+            }
+        });
+    }
+
+    private void keepWebViewAliveForPlayback() {
+        try {
+            if (!MediaPlaybackService.isPlayingActive()) return;
+            if (this.bridge == null) return;
+            WebView webView = this.bridge.getWebView();
+            if (webView == null) return;
+            webView.onResume();
+            webView.resumeTimers();
+            webView.postDelayed(() -> {
+                try {
+                    if (MediaPlaybackService.isPlayingActive() && this.bridge != null && this.bridge.getWebView() != null) {
+                        this.bridge.getWebView().onResume();
+                        this.bridge.getWebView().resumeTimers();
+                    }
+                } catch (Exception ignored) {
+                }
+            }, 140L);
+        } catch (Exception ignored) {
+        }
+    }
+
+    private void configureBackgroundAudioWebView() {
+        try {
+            if (getBridge() != null && getBridge().getWebView() != null) {
+                WebView webView = getBridge().getWebView();
+                webView.getSettings().setMediaPlaybackRequiresUserGesture(false);
+            }
+        } catch (Exception ignored) {
+        }
     }
 
     private void handleIncomingIntent(Intent intent) {
@@ -2018,6 +2218,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(NativeMediaSessionPlugin.class);
         registerPlugin(NativeDownloaderPlugin.class);
         super.onCreate(savedInstanceState);
+        activeActivity = new WeakReference<>(this);
 
         WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
 
@@ -2035,9 +2236,11 @@ public class MainActivity extends BridgeActivity {
 
         applySystemBarAppearance();
         unlockMaxRefreshRate();
+        configureBackgroundAudioWebView();
         getWindow().getDecorView().post(() -> {
             applySystemBarAppearance();
             unlockMaxRefreshRate();
+            configureBackgroundAudioWebView();
         });
         handleIncomingIntent(getIntent());
     }
@@ -2054,22 +2257,26 @@ public class MainActivity extends BridgeActivity {
         super.onResume();
         applySystemBarAppearance();
         unlockMaxRefreshRate();
+        configureBackgroundAudioWebView();
     }
 
     @Override
     public void onPause() {
         super.onPause();
-        if (MediaPlaybackService.isPlayingActive() && this.bridge != null && this.bridge.getWebView() != null) {
-            this.bridge.getWebView().onResume();
-            this.bridge.getWebView().resumeTimers();
-        }
+        keepWebViewAliveForPlayback();
+    }
+
+    @Override
+    public void onStop() {
+        super.onStop();
+        keepWebViewAliveForPlayback();
     }
 }
 `;
 
   fs.writeFileSync(activityPath, javaSource, 'utf8');
   console.log(
-    '[prepare-android] Patched MainActivity.java (DeviceMusicPlugin + NativeMediaSessionPlugin + NativeDownloaderPlugin + post/onResume status bar appearance + WindowInsets)',
+    '[prepare-android] Patched MainActivity.java (BackgroundAwareWebView + mediaPlaybackRequiresUserGesture=false + onPause/onStop keep-alive + plugins + WindowInsets)',
   );
 }
 
@@ -2080,5 +2287,6 @@ patchDeviceMusicPlugin();
 patchNativeDownloaderPlugin();
 patchMediaPlaybackService();
 patchNativeMediaSessionPlugin();
+patchBackgroundAwareWebView();
 patchMainActivityInsets();
 console.log('[prepare-android] Android project preparation complete.');

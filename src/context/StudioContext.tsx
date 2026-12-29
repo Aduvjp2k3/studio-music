@@ -791,6 +791,7 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const pollTimersRef = useRef<Map<string, number>>(new Map());
   const lastMediaPosSyncRef = useRef<number>(0);
   const lastNativeMediaSyncRef = useRef<number>(0);
+  const lastNativePlayingRef = useRef<boolean | null>(null);
   const tracksRef = useRef<StudioTrack[]>(tracks);
   const currentTrackIdRef = useRef<string | null>(currentTrackId);
   const currentTrackRef = useRef<StudioTrack | null>(null);
@@ -1064,7 +1065,9 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         }
       }
 
-      if (!snap.isPlaying || now - lastNativeMediaSyncRef.current >= 1200) {
+      const playStateChanged = snap.isPlaying !== lastNativePlayingRef.current;
+      if (playStateChanged || !snap.isPlaying || now - lastNativeMediaSyncRef.current >= 1200) {
+        lastNativePlayingRef.current = snap.isPlaying;
         lastNativeMediaSyncRef.current = now;
         void updateNativeMediaState({
           title: activeTrack.title,
@@ -1353,7 +1356,7 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     };
 
     safeSetHandler('play', () => {
-      if (tracksRef.current.length > 0) audioEngine.play();
+      if (currentTrackRef.current || tracksRef.current.length > 0) audioEngine.play();
     });
     safeSetHandler('pause', () => {
       audioEngine.pause();
@@ -1466,13 +1469,13 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     void subscribeNativeMediaActions((evt) => {
       switch (evt.action) {
         case 'play':
-          if (tracksRef.current.length > 0) audioEngine.play();
+          if (currentTrackRef.current || tracksRef.current.length > 0) audioEngine.play();
           break;
         case 'pause':
           audioEngine.pause();
           break;
         case 'toggle':
-          if (tracksRef.current.length > 0) audioEngine.togglePlay();
+          if (currentTrackRef.current || tracksRef.current.length > 0) audioEngine.togglePlay();
           break;
         case 'next':
           playNext();

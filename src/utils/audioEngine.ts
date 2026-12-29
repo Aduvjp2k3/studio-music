@@ -1,5 +1,10 @@
 import type { DspSettings, RealtimeAudioMetrics, StudioTrack } from '../types/studio';
 import { DSP_PRESETS } from '../data/mockData';
+import {
+  selectMediaElementKind,
+  shouldAutoResumeBackgroundPause,
+  shouldResumeAudioContextOnStateChange,
+} from './backgroundPlaybackGuard';
 
 /**
  * STUDIO Real-Time Web Audio DSP Engine
@@ -177,13 +182,26 @@ class StudioDspAudioEngine {
   private analyserR: AnalyserNode | null = null;
   private noiseBuffer: AudioBuffer | null = null;
 
-  // Unified HTMLVideoElement for both audio MP3/WAV and playable video music edits (MP4/WebM/MOV)
-  // routed into the exact same real-time Web Audio DSP chain!
-  private mediaEl: HTMLVideoElement | null = null;
+  // Dedicated HTMLAudioElement for ALL audio tracks (MP3/WAV/M4A/online streams) so Android
+  // WebView & mobile browsers NEVER apply background-<video> auto-pause on app switch/multitasking,
+  // plus a separate HTMLVideoElement exclusively for playable video music edits (MP4/WebM/MOV) —
+  // both routed into the exact same real-time Web Audio DSP chain!
+  private audioEl: HTMLAudioElement | null = null;
+  private videoEl: HTMLVideoElement | null = null;
+  private activeMediaKind: 'audio' | 'video' = 'audio';
   private videoParkingHost: HTMLDivElement | null = null;
   private activeVideoContainer: HTMLElement | null = null;
-  private mediaSourceNode: MediaElementAudioSourceNode | null = null;
-  private currentMediaSrc: string | null = null;
+  private audioSourceNode: MediaElementAudioSourceNode | null = null;
+  private videoSourceNode: MediaElementAudioSourceNode | null = null;
+  private currentAudioSrc: string | null = null;
+  private currentVideoSrc: string | null = null;
+
+  // Background multitasking resilience state
+  private intentionalPause = false;
+  private lastBackgroundTransitionMs = 0;
+  private bgResumeRetries = 0;
+  private bgGuardTimers: number[] = [];
+  private lifecycleGuardsBound = false;
 
   // Playback state
   private mode: 'demo' | 'media' = 'demo';
@@ -222,6 +240,148 @@ class StudioDspAudioEngine {
 
   constructor() {
     this.wave.fill(128);
+    this.bindBackgroundLifecycleGuards();
+  }
+
+  private getActiveMediaElement(): HTMLMediaElement | null {
+    if (this.activeMediaKind === 'video') {
+      return this.videoEl;
+    }
+    return this.audioEl;
+  }
+
+  private clearBackgroundGuardTimers(): void {
+    for (const id of this.bgGuardTimers) {
+      window.clearTimeout(id);
+    }
+    this.bgGuardTimers = [];
+  }
+
+  private keepPlaybackAliveInBackground(): void {
+    if (!this.isPlaying || this.intentionalPause) return;
+
+    if (
+      this.ctx &&
+      shouldResumeAudioContextOnStateChange({
+        isPlaying: this.isPlaying,
+        intentionalPause: this.intentionalPause,
+        contextState: this.ctx.state,
+      })
+    ) {
+      void this.ctx.resume().catch(() => {});
+    }
+
+    if (this.mode === 'media') {
+      const el = this.getActiveMediaElement();
+      if (el && el.paused && !el.ended) {
+        void el.play().catch(() => {});
+      }
+    }
+  }
+
+  private bindBackgroundLifecycleGuards(): void {
+    if (this.lifecycleGuardsBound) return;
+    if (typeof window === 'undefined' || typeof document === 'undefined') return;
+    this.lifecycleGuardsBound = true;
+
+    const onBackgroundShift = () => {
+      this.lastBackgroundTransitionMs = Date.now();
+      this.bgResumeRetries = 0;
+      if (!this.isPlaying || this.intentionalPause) return;
+
+      this.keepPlaybackAliveInBackground();
+      this.clearBackgroundGuardTimers();
+      this.bgGuardTimers.push(
+        window.setTimeout(() => this.keepPlaybackAliveInBackground(), 120),
+        window.setTimeout(() => this.keepPlaybackAliveInBackground(), 450),
+      );
+    };
+
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'hidden') {
+        onBackgroundShift();
+      } else if (this.isPlaying && !this.intentionalPause) {
+        this.bgResumeRetries = 0;
+        this.keepPlaybackAliveInBackground();
+      }
+    });
+
+    window.addEventListener('blur', () => {
+      onBackgroundShift();
+    });
+
+    window.addEventListener('pagehide', () => {
+      onBackgroundShift();
+    });
+  }
+
+  private attachMediaElementEvents(el: HTMLMediaElement, kind: 'audio' | 'video'): void {
+    // Allow pitch shifting when speed changes (for authentic Slowed + Reverb!)
+    const pitchEl = el as HTMLMediaElement & {
+      preservesPitch?: boolean;
+      mozPreservesPitch?: boolean;
+      webkitPreservesPitch?: boolean;
+    };
+    pitchEl.preservesPitch = false;
+    pitchEl.mozPreservesPitch = false;
+    pitchEl.webkitPreservesPitch = false;
+
+    el.addEventListener('loadedmetadata', () => {
+      if (this.mode !== 'media' || this.activeMediaKind !== kind) return;
+      if (Number.isFinite(el.duration) && el.duration > 0) {
+        this.duration = el.duration;
+        this.emitState();
+      }
+    });
+
+    el.addEventListener('ended', () => {
+      if (this.mode !== 'media' || this.activeMediaKind !== kind) return;
+      this.isPlaying = false;
+      this.stopLoops();
+      this.applyCrackleGain();
+      this.emitState();
+      this.fireEnded();
+    });
+
+    el.addEventListener('pause', () => {
+      if (this.mode !== 'media' || this.activeMediaKind !== kind) return;
+      if (!this.isPlaying || this.intentionalPause || el.ended) return;
+
+      const isHidden = typeof document !== 'undefined' && document.hidden;
+      const nowMs = Date.now();
+      if (
+        shouldAutoResumeBackgroundPause({
+          isPlaying: this.isPlaying,
+          intentionalPause: this.intentionalPause,
+          elementEnded: el.ended,
+          isDocumentHidden: isHidden,
+          nowMs,
+          lastBackgroundTransitionMs: this.lastBackgroundTransitionMs,
+          retryCount: this.bgResumeRetries,
+        })
+      ) {
+        this.bgResumeRetries += 1;
+        const delayMs = this.bgResumeRetries === 1 ? 0 : 90;
+        const resume = () => {
+          if (!this.isPlaying || this.intentionalPause || el.ended) return;
+          if (this.ctx && this.ctx.state !== 'running') {
+            void this.ctx.resume().catch(() => {});
+          }
+          void el.play().catch(() => {});
+        };
+        if (delayMs === 0) {
+          resume();
+        } else {
+          window.setTimeout(resume, delayMs);
+        }
+      }
+    });
+
+    el.addEventListener('error', () => {
+      if (this.mode !== 'media' || this.activeMediaKind !== kind || !this.trackId) return;
+      const failedId = this.trackId;
+      this.mediaErrorListeners.forEach((fn) => fn(failedId));
+    });
   }
 
   private ensureParkingHost(): HTMLDivElement | null {
@@ -244,9 +404,33 @@ class StudioDspAudioEngine {
     return this.videoParkingHost;
   }
 
-  private ensureMediaElement(): HTMLVideoElement | null {
+  private ensureAudioElement(): HTMLAudioElement | null {
     if (typeof window === 'undefined' || typeof document === 'undefined') return null;
-    if (!this.mediaEl) {
+    if (!this.audioEl) {
+      const el = document.createElement('audio');
+      el.crossOrigin = 'anonymous';
+      el.preload = 'auto';
+      el.controls = false;
+      el.disableRemotePlayback = false;
+      this.attachMediaElementEvents(el, 'audio');
+
+      const parking = this.ensureParkingHost();
+      if (parking) {
+        parking.appendChild(el);
+      }
+
+      this.audioEl = el;
+      if (this.ctx && this.inputBus && !this.audioSourceNode) {
+        this.audioSourceNode = this.ctx.createMediaElementSource(el);
+        this.audioSourceNode.connect(this.inputBus);
+      }
+    }
+    return this.audioEl;
+  }
+
+  private ensureVideoElement(): HTMLVideoElement | null {
+    if (typeof window === 'undefined' || typeof document === 'undefined') return null;
+    if (!this.videoEl) {
       const el = document.createElement('video');
       el.crossOrigin = 'anonymous';
       el.preload = 'auto';
@@ -258,51 +442,24 @@ class StudioDspAudioEngine {
       el.style.width = '100%';
       el.style.height = '100%';
       el.style.display = 'block';
-
-      // Allow pitch shifting when speed changes (for authentic Slowed + Reverb!)
-      const pitchEl = el as HTMLVideoElement & {
-        preservesPitch?: boolean;
-        mozPreservesPitch?: boolean;
-        webkitPreservesPitch?: boolean;
-      };
-      pitchEl.preservesPitch = false;
-      pitchEl.mozPreservesPitch = false;
-      pitchEl.webkitPreservesPitch = false;
-
-      el.addEventListener('loadedmetadata', () => {
-        if (Number.isFinite(el.duration) && el.duration > 0) {
-          this.duration = el.duration;
-          this.emitState();
-        }
-      });
-
-      el.addEventListener('ended', () => {
-        if (this.mode !== 'media') return;
-        this.isPlaying = false;
-        this.stopLoops();
-        this.applyCrackleGain();
-        this.emitState();
-        this.fireEnded();
-      });
-
-      el.addEventListener('error', () => {
-        if (this.mode !== 'media' || !this.trackId) return;
-        const failedId = this.trackId;
-        this.mediaErrorListeners.forEach((fn) => fn(failedId));
-      });
+      this.attachMediaElementEvents(el, 'video');
 
       const parking = this.ensureParkingHost();
       if (parking) {
         parking.appendChild(el);
       }
 
-      this.mediaEl = el;
+      this.videoEl = el;
+      if (this.ctx && this.inputBus && !this.videoSourceNode) {
+        this.videoSourceNode = this.ctx.createMediaElementSource(el);
+        this.videoSourceNode.connect(this.inputBus);
+      }
     }
-    return this.mediaEl;
+    return this.videoEl;
   }
 
   public getMediaElement(): HTMLVideoElement | null {
-    return this.ensureMediaElement();
+    return this.ensureVideoElement();
   }
 
   /**
@@ -313,10 +470,10 @@ class StudioDspAudioEngine {
     container: HTMLElement | null,
     objectFit: 'contain' | 'cover' = 'contain',
   ): void {
-    const el = this.ensureMediaElement();
+    const el = this.ensureVideoElement();
     if (!el) return;
 
-    const wasPlaying = this.isPlaying && !el.paused;
+    const wasPlaying = this.isPlaying && this.activeMediaKind === 'video' && !el.paused;
 
     if (container) {
       this.activeVideoContainer = container;
@@ -342,9 +499,9 @@ class StudioDspAudioEngine {
   public detachVideoContainer(container: HTMLElement | null): void {
     if (!container || this.activeVideoContainer !== container) return;
     this.activeVideoContainer = null;
-    const el = this.mediaEl;
+    const el = this.videoEl;
     if (!el) return;
-    const wasPlaying = this.isPlaying && !el.paused;
+    const wasPlaying = this.isPlaying && this.activeMediaKind === 'video' && !el.paused;
     const parking = this.ensureParkingHost();
     if (parking && el.parentElement !== parking) {
       parking.appendChild(el);
@@ -474,18 +631,35 @@ class StudioDspAudioEngine {
           nData[i] = Math.random() * 2 - 1;
         }
 
-        // Attach HTMLAudioElement into inputBus once
-        const mediaEl = this.ensureMediaElement();
-        if (mediaEl && !this.mediaSourceNode) {
-          this.mediaSourceNode = ctx.createMediaElementSource(mediaEl);
-          this.mediaSourceNode.connect(this.inputBus);
+        // Auto-resume AudioContext if Android WebView / mobile OS suspends it on app switch
+        ctx.addEventListener('statechange', () => {
+          if (
+            shouldResumeAudioContextOnStateChange({
+              isPlaying: this.isPlaying,
+              intentionalPause: this.intentionalPause,
+              contextState: ctx.state,
+            })
+          ) {
+            void ctx.resume().catch(() => {});
+          }
+        });
+
+        // Attach HTMLAudioElement (and any existing HTMLVideoElement) into inputBus once
+        const audioEl = this.ensureAudioElement();
+        if (audioEl && !this.audioSourceNode) {
+          this.audioSourceNode = ctx.createMediaElementSource(audioEl);
+          this.audioSourceNode.connect(this.inputBus);
+        }
+        if (this.videoEl && !this.videoSourceNode) {
+          this.videoSourceNode = ctx.createMediaElementSource(this.videoEl);
+          this.videoSourceNode.connect(this.inputBus);
         }
 
         this.applyDspToNodes();
         this.applyMasterVolume();
       }
 
-      if (this.ctx.state === 'suspended') {
+      if (this.ctx.state !== 'running') {
         void this.ctx.resume().catch(() => {});
       }
       return true;
@@ -507,8 +681,12 @@ class StudioDspAudioEngine {
   }
 
   private applyDspToNodes(): void {
-    if (this.mediaEl) {
-      this.mediaEl.playbackRate = Math.max(0.55, Math.min(1.45, this.dsp.speed));
+    const rate = Math.max(0.55, Math.min(1.45, this.dsp.speed));
+    if (this.audioEl) {
+      this.audioEl.playbackRate = rate;
+    }
+    if (this.videoEl) {
+      this.videoEl.playbackRate = rate;
     }
 
     if (!this.ctx) return;
@@ -784,10 +962,11 @@ class StudioDspAudioEngine {
     this.uiTimer = window.setInterval(() => {
       if (!this.isPlaying) return;
 
-      if (this.mode === 'media' && this.mediaEl) {
-        this.currentTime = this.mediaEl.currentTime || 0;
-        if (Number.isFinite(this.mediaEl.duration) && this.mediaEl.duration > 0) {
-          this.duration = this.mediaEl.duration;
+      const activeEl = this.mode === 'media' ? this.getActiveMediaElement() : null;
+      if (this.mode === 'media' && activeEl) {
+        this.currentTime = activeEl.currentTime || 0;
+        if (Number.isFinite(activeEl.duration) && activeEl.duration > 0) {
+          this.duration = activeEl.duration;
         }
         this.enforceLoop();
       } else {
@@ -837,31 +1016,53 @@ class StudioDspAudioEngine {
 
   public loadTrack(track: StudioTrack, autoPlay = false): void {
     const wasSame = this.trackId === track.id;
+    const targetKind = selectMediaElementKind(track);
     this.trackId = track.id;
     this.duration = Math.max(1, track.duration || 180);
     this.loopA = null;
     this.loopB = null;
+    this.bgResumeRetries = 0;
+    this.clearBackgroundGuardTimers();
 
-    if (track.audioUrl) {
+    if (targetKind === 'audio' || targetKind === 'video') {
       this.mode = 'media';
+      this.activeMediaKind = targetKind;
       this.stopLoops();
-      const el = this.ensureMediaElement();
-      if (el) {
-        if (!wasSame || this.currentMediaSrc !== track.audioUrl) {
-          el.pause();
-          el.src = track.audioUrl;
-          el.currentTime = 0;
-          el.playbackRate = Math.max(0.55, Math.min(1.45, this.dsp.speed));
-          this.currentMediaSrc = track.audioUrl;
-          this.currentTime = 0;
+
+      this.intentionalPause = true;
+      if (targetKind === 'audio') {
+        if (this.videoEl) this.videoEl.pause();
+        const el = this.ensureAudioElement();
+        if (el && track.audioUrl) {
+          if (!wasSame || this.currentAudioSrc !== track.audioUrl) {
+            el.pause();
+            el.src = track.audioUrl;
+            el.currentTime = 0;
+            el.playbackRate = Math.max(0.55, Math.min(1.45, this.dsp.speed));
+            this.currentAudioSrc = track.audioUrl;
+            this.currentTime = 0;
+          }
+        }
+      } else {
+        if (this.audioEl) this.audioEl.pause();
+        const el = this.ensureVideoElement();
+        if (el && track.audioUrl) {
+          if (!wasSame || this.currentVideoSrc !== track.audioUrl) {
+            el.pause();
+            el.src = track.audioUrl;
+            el.currentTime = 0;
+            el.playbackRate = Math.max(0.55, Math.min(1.45, this.dsp.speed));
+            this.currentVideoSrc = track.audioUrl;
+            this.currentTime = 0;
+          }
         }
       }
     } else {
       this.mode = 'demo';
       this.demoPresetIdx = track.demoPreset ?? 0;
-      if (this.mediaEl) {
-        this.mediaEl.pause();
-      }
+      this.intentionalPause = true;
+      if (this.audioEl) this.audioEl.pause();
+      if (this.videoEl) this.videoEl.pause();
       if (!wasSame) {
         this.currentTime = 0;
         this.stepIndex = 0;
@@ -880,10 +1081,15 @@ class StudioDspAudioEngine {
 
   public play(): void {
     this.ensureContext();
+    this.intentionalPause = false;
+    this.bgResumeRetries = 0;
+    this.clearBackgroundGuardTimers();
+
+    const activeEl = this.mode === 'media' ? this.getActiveMediaElement() : null;
     if (this.currentTime >= this.duration - 0.15) {
       this.currentTime = 0;
-      if (this.mode === 'media' && this.mediaEl) {
-        this.mediaEl.currentTime = 0;
+      if (activeEl) {
+        activeEl.currentTime = 0;
       }
     }
 
@@ -891,9 +1097,9 @@ class StudioDspAudioEngine {
     this.applyMasterVolume();
     this.applyDspToNodes();
 
-    if (this.mode === 'media' && this.mediaEl) {
-      this.mediaEl.playbackRate = Math.max(0.55, Math.min(1.45, this.dsp.speed));
-      void this.mediaEl.play().catch(() => {
+    if (activeEl) {
+      activeEl.playbackRate = Math.max(0.55, Math.min(1.45, this.dsp.speed));
+      void activeEl.play().catch(() => {
         // Keep visualizer state graceful if autoplay is temporarily gated
       });
     }
@@ -903,11 +1109,12 @@ class StudioDspAudioEngine {
   }
 
   public pause(): void {
+    this.intentionalPause = true;
     this.isPlaying = false;
+    this.clearBackgroundGuardTimers();
     this.stopLoops();
-    if (this.mediaEl) {
-      this.mediaEl.pause();
-    }
+    if (this.audioEl) this.audioEl.pause();
+    if (this.videoEl) this.videoEl.pause();
     this.applyCrackleGain();
     this.emitState();
   }
@@ -923,9 +1130,10 @@ class StudioDspAudioEngine {
   public seek(seconds: number): void {
     const clamped = Math.max(0, Math.min(this.duration, seconds));
     this.currentTime = clamped;
-    if (this.mode === 'media' && this.mediaEl) {
+    const activeEl = this.mode === 'media' ? this.getActiveMediaElement() : null;
+    if (activeEl) {
       try {
-        this.mediaEl.currentTime = clamped;
+        activeEl.currentTime = clamped;
       } catch {
         // Ignore if metadata not loaded yet
       }
@@ -962,11 +1170,12 @@ class StudioDspAudioEngine {
   }
 
   public stop(): void {
+    this.intentionalPause = true;
     this.isPlaying = false;
+    this.clearBackgroundGuardTimers();
     this.stopLoops();
-    if (this.mediaEl) {
-      this.mediaEl.pause();
-    }
+    if (this.audioEl) this.audioEl.pause();
+    if (this.videoEl) this.videoEl.pause();
     this.applyCrackleGain();
     this.emitState();
   }
