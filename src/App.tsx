@@ -18,6 +18,7 @@ import { StudioHeader } from './components/shell/StudioHeader';
 import { StudioPlayerDeck } from './components/player/StudioPlayerDeck';
 import { ClipboardDownloaderCard } from './components/workspace/ClipboardDownloaderCard';
 import { TrackVaultSection } from './components/workspace/TrackVaultSection';
+import { OnlineMusicSearchPanel } from './components/workspace/OnlineMusicSearchPanel';
 import { AddToPlaylistModal } from './components/workspace/AddToPlaylistModal';
 
 const SecondaryViews = React.lazy(() =>
@@ -168,7 +169,8 @@ export default function App() {
                   aria-label="downloader studio view"
                   className="flex min-h-0 min-w-0 flex-1 flex-col"
                 >
-                  <div className="flex min-h-0 flex-1 flex-col lg:hidden">
+                  <div className="flex min-h-0 flex-1 flex-col gap-3.5 lg:hidden">
+                    <OnlineMusicSearchPanel />
                     <ClipboardDownloaderCard />
                   </div>
                   <div className="hidden min-h-0 flex-1 flex-col lg:flex">

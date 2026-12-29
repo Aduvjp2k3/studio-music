@@ -101,6 +101,7 @@ function parseQualityCode(downloadQuality: string): string {
 
 function normalizeSourceType(raw?: string, url?: string): TrackSourceType {
   const probe = `${raw || ''} ${url || ''}`.toLowerCase();
+  if (probe.includes('ytsearch') || probe.includes('online')) return 'online';
   if (probe.includes('tiktok')) return 'tiktok';
   if (probe.includes('youtube') || probe.includes('youtu.be')) return 'youtube';
   if (probe.includes('soundcloud')) return 'soundcloud';
@@ -145,6 +146,7 @@ export async function downloadNativeAudio(options: {
         youtube: 'YouTube MP3',
         tiktok: 'TikTok MP3',
         soundcloud: 'SoundCloud MP3',
+        online: 'Online Music',
         direct: 'Direct MP3',
       };
 

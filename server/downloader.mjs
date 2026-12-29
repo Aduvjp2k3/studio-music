@@ -342,6 +342,18 @@ export function validateAndNormalizeUrl(rawUrl) {
   if (trimmed.length > 2048) {
     return { ok: false, error: 'URL is too long' };
   }
+
+  // Allow safe yt-dlp search queries (e.g., ytsearch1:Artist - Track official audio)
+  // used when downloading full-length MP3s for online catalog tracks.
+  if (/^ytsearch\d*:/i.test(trimmed)) {
+    const colonIdx = trimmed.indexOf(':');
+    const rawQuery = trimmed.slice(colonIdx + 1).replace(/[\x00-\x1F\x7F"'`|;<>\\]/g, ' ').replace(/\s+/g, ' ').trim();
+    if (!rawQuery || rawQuery.length > 200 || rawQuery.includes('$(')) {
+      return { ok: false, error: 'Search query is invalid or empty' };
+    }
+    return { ok: true, url: `ytsearch1:${rawQuery}`, parsed: null, isSearch: true };
+  }
+
   if (/[\x00-\x1F\x7F\s"'`|;<>\\]/.test(trimmed) || trimmed.includes('$(')) {
     return { ok: false, error: 'URL contains invalid or unsafe characters' };
   }
@@ -371,10 +383,13 @@ export function validateAndNormalizeUrl(rawUrl) {
     }
   }
 
-  return { ok: true, url: parsed.toString(), parsed };
+  return { ok: true, url: parsed.toString(), parsed, isSearch: false };
 }
 
 export function detectSourceType(urlString) {
+  if (typeof urlString === 'string' && /^ytsearch\d*:/i.test(urlString.trim())) {
+    return 'online';
+  }
   try {
     const { hostname } = new URL(urlString);
     const host = hostname.toLowerCase();
@@ -1203,13 +1218,13 @@ export async function downloadAudioFromUrl({ id, url, format = 'audio', onProgre
     throw new Error(validation.error);
   }
 
-  const { url: safeUrl, parsed } = validation;
+  const { url: safeUrl, parsed, isSearch } = validation;
   const sourceType = detectSourceType(safeUrl);
   const safeFormat = format === 'video' ? 'video' : 'audio';
 
   return runWithDownloadSlot(
     async () => {
-      if (isLikelyDirectAudioUrl(parsed)) {
+      if (!isSearch && parsed && isLikelyDirectAudioUrl(parsed)) {
         return downloadDirectAudio({ id, url: safeUrl, onProgress });
       }
 
@@ -1228,7 +1243,7 @@ export async function downloadAudioFromUrl({ id, url, format = 'audio', onProgre
         }
       }
 
-      if (sourceType === 'direct') {
+      if (!isSearch && sourceType === 'direct') {
         const probe = await probeRemoteAudioContentType(safeUrl);
         if (
           probe.ok &&

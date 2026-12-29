@@ -27,6 +27,7 @@ import type {
   MediaKind,
   NavTab,
   NotificationItem,
+  OnlineTrackResult,
   PlaybackContextSource,
   QueueEntry,
   RepeatMode,
@@ -457,6 +458,16 @@ export interface StudioContextValue {
   isUpdatingExtractor: boolean;
   updateNativeExtractor: () => Promise<void>;
 
+  // Online Music Search, Live Streaming & Direct-to-App Download
+  onlineSearchQuery: string;
+  setOnlineSearchQuery: (q: string) => void;
+  activeOnlineResult: OnlineTrackResult | null;
+  downloadingOnlineIds: Record<string, number>;
+  playOnlineTrack: (result: OnlineTrackResult) => void;
+  downloadOnlineTrack: (result: OnlineTrackResult) => Promise<StudioTrack | null>;
+  isOnlineTrackSaved: (result: OnlineTrackResult) => StudioTrack | undefined;
+  openOnlineSearch: (initialQuery?: string) => void;
+
   // Mobile PWA Install Support
   canInstallPwa: boolean;
   isStandalonePwa: boolean;
@@ -712,6 +723,14 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [isScanningDevice, setIsScanningDevice] = useState(false);
   const [isUpdatingExtractor, setIsUpdatingExtractor] = useState(false);
 
+  // Online Music Search & Live Stream Preview state
+  const [onlineSearchQuery, setOnlineSearchQuery] = useState('');
+  const [onlinePreviewTrack, setOnlinePreviewTrack] = useState<StudioTrack | null>(null);
+  const [activeOnlineResult, setActiveOnlineResult] = useState<OnlineTrackResult | null>(null);
+  const [downloadingOnlineIds, setDownloadingOnlineIds] = useState<Record<string, number>>({});
+  const onlinePreviewTrackRef = useRef<StudioTrack | null>(null);
+  onlinePreviewTrackRef.current = onlinePreviewTrack;
+
   // Global Track Right-Click / Touch Context Menu
   const [trackContextMenu, setTrackContextMenu] = useState<TrackContextMenuState | null>(null);
 
@@ -798,10 +817,13 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   activePlaybackSourceRef.current = activePlaybackSource;
 
   const currentTrack = useMemo<StudioTrack | null>(() => {
-    if (tracks.length === 0) return null;
+    if (onlinePreviewTrack && currentTrackId === onlinePreviewTrack.id) {
+      return onlinePreviewTrack;
+    }
+    if (tracks.length === 0) return onlinePreviewTrack;
     if (!currentTrackId) return tracks[0];
     return tracks.find((t) => t.id === currentTrackId) ?? tracks[0];
-  }, [tracks, currentTrackId]);
+  }, [tracks, currentTrackId, onlinePreviewTrack]);
   currentTrackRef.current = currentTrack;
 
   const pushToast = useCallback((text: string, type: ToastMessage['type'] = 'info') => {
@@ -1152,6 +1174,8 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         setActivePlaybackSource(sourceOverride);
       }
 
+      setOnlinePreviewTrack(null);
+      setActiveOnlineResult(null);
       setCurrentTrackId(found.id);
       if (found.mediaKind === 'video') {
         setDeckVideoMode(true);
@@ -1633,14 +1657,16 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   // Start real MP3 or MP4 Video download via on-device Android yt-dlp, companion server, OR browser mode
   const startClipboardDownload = useCallback(
     async (rawUrl: string, formatOverride?: DownloadFormat) => {
-      const cleanUrl = extractHttpUrl(rawUrl);
+      const trimmedRaw = rawUrl.trim();
+      const isYtSearch = /^ytsearch1:.+/i.test(trimmedRaw);
+      const cleanUrl = isYtSearch ? trimmedRaw.slice(0, 220) : extractHttpUrl(rawUrl);
       if (!cleanUrl) {
         pushToast('Paste a valid http(s) link (YouTube, TikTok, SoundCloud, .mp3, or .mp4)', 'warning');
         return;
       }
 
-      const isDirectAudio = DIRECT_AUDIO_URL_RE.test(cleanUrl);
-      const isDirectVideo = DIRECT_VIDEO_URL_RE.test(cleanUrl);
+      const isDirectAudio = !isYtSearch && DIRECT_AUDIO_URL_RE.test(cleanUrl);
+      const isDirectVideo = !isYtSearch && DIRECT_VIDEO_URL_RE.test(cleanUrl);
       const requestedFormat: DownloadFormat =
         formatOverride ?? (isDirectVideo ? 'video' : downloadFormatRef.current);
 
@@ -2063,6 +2089,262 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       pushToast('Tap and hold the URL box, then tap Paste', 'warning');
     }
   }, [pushToast, startClipboardDownload]);
+
+  // Match an online search result against tracks already saved in the user's Vault
+  const isOnlineTrackSaved = useCallback(
+    (result: OnlineTrackResult): StudioTrack | undefined => {
+      const localId = `local-online-${result.id}`;
+      const normTitle = result.title.trim().toLowerCase();
+      const normArtist = result.artist.trim().toLowerCase();
+      return tracks.find(
+        (t) =>
+          t.id === localId ||
+          (result.streamUrl && t.sourceUrl === result.streamUrl) ||
+          (result.externalUrl && t.sourceUrl === result.externalUrl) ||
+          (t.title.trim().toLowerCase() === normTitle &&
+            t.artist.trim().toLowerCase() === normArtist),
+      );
+    },
+    [tracks],
+  );
+
+  // Stream an online track immediately on the Studio Deck (with full Web Audio DSP FX)
+  const playOnlineTrack = useCallback(
+    (result: OnlineTrackResult) => {
+      const existing = isOnlineTrackSaved(result);
+      if (existing) {
+        selectTrack(existing.id, true);
+        return;
+      }
+
+      const streamTrackId = `online-${result.id}`;
+      if (currentTrackIdRef.current === streamTrackId && onlinePreviewTrackRef.current) {
+        if (audioEngine.getSnapshot().isPlaying) {
+          audioEngine.pause();
+        } else {
+          audioEngine.play();
+        }
+        return;
+      }
+
+      const streamTrack: StudioTrack = {
+        id: streamTrackId,
+        title: result.title,
+        artist: result.artist,
+        album: result.album,
+        genre: result.genre || 'Online',
+        bpm: null,
+        duration: result.duration || 180,
+        coverUrl: result.coverUrl || DEFAULT_COVER_URL,
+        audioUrl: result.streamUrl,
+        sourceType: 'online',
+        sourceUrl: result.externalUrl || result.streamUrl,
+        favorite: false,
+        createdAt: new Date().toISOString(),
+        mimeType: result.provider === 'audius' ? 'audio/mpeg' : 'audio/mp4',
+        mediaKind: 'audio',
+        peaks: generateWaveformPeaks(`${result.id}-${result.title}`, 72),
+      };
+
+      setOnlinePreviewTrack(streamTrack);
+      setActiveOnlineResult(result);
+      setCurrentTrackId(streamTrack.id);
+      setDeckVideoMode(false);
+      setLoopAState(null);
+      setLoopBState(null);
+      audioEngine.loadTrack(streamTrack, true);
+    },
+    [isOnlineTrackSaved, selectTrack],
+  );
+
+  // Download an online search result straight into the app's persistent Vault (or full 320kbps MP3 via yt-dlp)
+  const downloadOnlineTrack = useCallback(
+    async (result: OnlineTrackResult): Promise<StudioTrack | null> => {
+      const existing = isOnlineTrackSaved(result);
+      if (existing) {
+        selectTrack(existing.id, true);
+        pushToast(
+          `${translate(settingsRef.current.language, 'online.alreadySaved')}: "${existing.title}"`,
+          'info',
+        );
+        return existing;
+      }
+
+      // On Android APK or Companion Server with yt-dlp, grab the full-length 320kbps MP3 for catalog previews
+      const { apiBase } = resolveEffectiveApi(undefined, settingsRef.current.apiBaseUrl);
+      const canUseFullYtDlp =
+        !result.isFullTrack &&
+        Boolean(result.fullTrackQuery) &&
+        ((isNativeAndroid() && !apiBase) ||
+          (backendHealthRef.current.ok && backendHealthRef.current.capabilities.ytDlp));
+
+      if (canUseFullYtDlp && result.fullTrackQuery) {
+        setDownloadingOnlineIds((prev) => ({ ...prev, [result.id]: 15 }));
+        try {
+          await startClipboardDownload(`ytsearch1:${result.fullTrackQuery}`, 'audio');
+          return null;
+        } finally {
+          setDownloadingOnlineIds((prev) => {
+            const next = { ...prev };
+            delete next[result.id];
+            return next;
+          });
+        }
+      }
+
+      // Direct in-app download straight into persistent IndexedDB Vault (full MP3 for Audius, .m4a for catalog)
+      setDownloadingOnlineIds((prev) => ({ ...prev, [result.id]: 8 }));
+      try {
+        const res = await fetch(result.streamUrl);
+        if (!res.ok) {
+          throw new Error(`HTTP ${res.status}`);
+        }
+
+        const contentType =
+          (res.headers.get('content-type') || '').split(';')[0].trim().toLowerCase() ||
+          (result.provider === 'audius' ? 'audio/mpeg' : 'audio/mp4');
+        const totalBytes = Number(res.headers.get('content-length') || '0');
+
+        let blob: Blob;
+        if (res.body && typeof res.body.getReader === 'function') {
+          const reader = res.body.getReader();
+          const chunks: Uint8Array<ArrayBuffer>[] = [];
+          let received = 0;
+          let lastPct = 8;
+
+          while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            if (value) {
+              const copy = new Uint8Array(new ArrayBuffer(value.byteLength));
+              copy.set(value);
+              chunks.push(copy);
+              received += value.byteLength;
+              const pct =
+                totalBytes > 0
+                  ? Math.min(94, Math.max(12, Math.round((received / totalBytes) * 90)))
+                  : Math.min(88, 16 + Math.floor(received / 98304) * 6);
+              if (pct >= lastPct + 4) {
+                lastPct = pct;
+                setDownloadingOnlineIds((prev) => ({ ...prev, [result.id]: pct }));
+              }
+            }
+          }
+          blob = new Blob(chunks, { type: contentType });
+        } else {
+          blob = await res.blob();
+        }
+
+        if (blob.size < 1024) {
+          throw new Error('Downloaded audio stream was empty');
+        }
+
+        setDownloadingOnlineIds((prev) => ({ ...prev, [result.id]: 96 }));
+
+        const ext = contentType.includes('mp4') || contentType.includes('m4a') ? 'm4a' : 'mp3';
+        const safeBase = result.title.replace(/[<>:"/\\|?*]+/g, '').trim() || 'online-track';
+        const id = `local-online-${result.id}`;
+        const createdAt = new Date().toISOString();
+        const peaks = generateWaveformPeaks(`${id}-${result.title}`, 72);
+
+        const storedRecord: StoredLocalTrack = {
+          id,
+          title: result.title,
+          artist: result.artist,
+          genre: result.genre || 'Online',
+          bpm: 0,
+          duration: result.duration || 180,
+          coverUrl: result.coverUrl || DEFAULT_COVER_URL,
+          sourceType: 'online',
+          sourceUrl: result.externalUrl || result.streamUrl,
+          sizeBytes: blob.size,
+          favorite: false,
+          createdAt,
+          peaks,
+          fileBlob: blob,
+          fileName: `${safeBase}.${ext}`,
+          mimeType: contentType,
+          mediaKind: 'audio',
+        };
+
+        localVaultIdsRef.current.add(id);
+        await putLocalVaultTrack(storedRecord);
+
+        const savedTrack = hydrateStoredLocalTrack(storedRecord);
+        setTracks((prev) => [savedTrack, ...prev.filter((t) => t.id !== savedTrack.id)]);
+
+        const wasStreamingThis = currentTrackIdRef.current === `online-${result.id}`;
+        if (wasStreamingThis) {
+          setOnlinePreviewTrack(null);
+          setActiveOnlineResult(null);
+          setCurrentTrackId(savedTrack.id);
+          if (!audioEngine.getSnapshot().isPlaying) {
+            audioEngine.loadTrack(savedTrack, false);
+          }
+        } else if (settingsRef.current.autoPlayDownloaded || !currentTrackIdRef.current) {
+          setOnlinePreviewTrack(null);
+          setActiveOnlineResult(null);
+          setCurrentTrackId(savedTrack.id);
+          setDeckVideoMode(false);
+          setLoopAState(null);
+          setLoopBState(null);
+          audioEngine.loadTrack(savedTrack, settingsRef.current.autoPlayDownloaded);
+        }
+
+        addNotification({
+          title: `Saved ${savedTrack.title}`,
+          description: `${savedTrack.artist} · Downloaded straight into your offline Vault`,
+          type: 'download',
+          trackId: savedTrack.id,
+        });
+        pushToast(
+          `${translate(settingsRef.current.language, 'online.savedToApp')}: "${savedTrack.title}"`,
+          'success',
+        );
+
+        if (savedTrack.audioUrl) {
+          void probeMediaDuration(savedTrack.audioUrl, 'audio').then((realDur) => {
+            if (!realDur) return;
+            void updateLocalVaultTrack(id, { duration: realDur });
+            setTracks((prev) =>
+              prev.map((t) => (t.id === id ? { ...t, duration: realDur } : t)),
+            );
+          });
+        }
+
+        return savedTrack;
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Download failed';
+        pushToast(
+          `${translate(settingsRef.current.language, 'online.downloadFailed')} (${msg})`,
+          'warning',
+        );
+        return null;
+      } finally {
+        setDownloadingOnlineIds((prev) => {
+          const next = { ...prev };
+          delete next[result.id];
+          return next;
+        });
+      }
+    },
+    [addNotification, isOnlineTrackSaved, pushToast, selectTrack, startClipboardDownload],
+  );
+
+  const openOnlineSearch = useCallback(
+    (initialQuery?: string) => {
+      if (typeof initialQuery === 'string' && initialQuery.trim()) {
+        setOnlineSearchQuery(initialQuery.trim());
+      }
+      setVaultMode('online');
+      if (typeof window !== 'undefined' && window.innerWidth < 1024) {
+        setActiveTab('downloader');
+      } else if (activeTab !== 'deck' && activeTab !== 'downloader') {
+        setActiveTab('deck');
+      }
+    },
+    [activeTab],
+  );
 
   // Share -> YOUR MUSIC Android Intent handler (auto-extracts URL from TikTok/YouTube share text!)
   useEffect(() => {
@@ -3211,6 +3493,15 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       isUpdatingExtractor,
       updateNativeExtractor,
 
+      onlineSearchQuery,
+      setOnlineSearchQuery,
+      activeOnlineResult,
+      downloadingOnlineIds,
+      playOnlineTrack,
+      downloadOnlineTrack,
+      isOnlineTrackSaved,
+      openOnlineSearch,
+
       canInstallPwa,
       isStandalonePwa,
       installModalOpen,
@@ -3329,6 +3620,13 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       refreshBackend,
       isUpdatingExtractor,
       updateNativeExtractor,
+      onlineSearchQuery,
+      activeOnlineResult,
+      downloadingOnlineIds,
+      playOnlineTrack,
+      downloadOnlineTrack,
+      isOnlineTrackSaved,
+      openOnlineSearch,
       canInstallPwa,
       isStandalonePwa,
       installModalOpen,

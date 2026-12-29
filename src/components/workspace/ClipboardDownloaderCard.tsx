@@ -48,6 +48,7 @@ export const ClipboardDownloaderCard: React.FC = () => {
     uploadLocalFiles,
     selectTrack,
     openTrackContextMenu,
+    openOnlineSearch,
     settings,
     language,
     t,
@@ -117,6 +118,11 @@ export const ClipboardDownloaderCard: React.FC = () => {
     e.preventDefault();
     const trimmed = urlInput.trim();
     if (!trimmed || submitting) return;
+    if (!/^https?:\/\//i.test(trimmed) && !/^ytsearch\d*:/i.test(trimmed)) {
+      openOnlineSearch(trimmed);
+      setUrlInput('');
+      return;
+    }
     setSubmitting(true);
     try {
       await startClipboardDownload(trimmed);

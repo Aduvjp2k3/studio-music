@@ -11,7 +11,8 @@ export type TrackSourceType =
   | 'tiktok'
   | 'direct'
   | 'upload'
-  | 'device';
+  | 'device'
+  | 'online';
 
 export type VaultFilter = 'All' | 'MP3s' | 'Videos' | 'Favorites';
 
@@ -19,7 +20,29 @@ export type MediaKind = 'audio' | 'video';
 
 export type DownloadFormat = 'audio' | 'video';
 
-export type VaultMode = 'tracks' | 'playlists' | 'mixes';
+export type VaultMode = 'tracks' | 'playlists' | 'mixes' | 'online';
+
+export type OnlineSearchProvider = 'audius' | 'itunes';
+
+export type OnlineSearchFilter = 'all' | 'full' | 'catalog';
+
+export interface OnlineTrackResult {
+  id: string;
+  provider: OnlineSearchProvider;
+  title: string;
+  artist: string;
+  album?: string;
+  genre: string;
+  duration: number;
+  coverUrl: string;
+  streamUrl: string;
+  /** True for full-length MP3 streams (Audius); false for 30s catalog preview streams (iTunes) */
+  isFullTrack: boolean;
+  /** Safe query string used by Android/server yt-dlp to grab full-length 320kbps MP3 */
+  fullTrackQuery?: string;
+  externalUrl?: string;
+  playCount?: number;
+}
 
 export type SmartMixId = 'recent' | 'most-played' | 'favorites';
 

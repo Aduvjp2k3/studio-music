@@ -1186,8 +1186,10 @@ public class NativeDownloaderPlugin extends Plugin {
         String format = call.getString("format", "audio");
         boolean wantVideo = "video".equalsIgnoreCase(format);
 
-        if (url == null || (!url.startsWith("http://") && !url.startsWith("https://"))) {
-            call.reject("Please provide a valid http(s) URL");
+        boolean isHttp = url != null && (url.startsWith("http://") || url.startsWith("https://"));
+        boolean isSearch = url != null && url.startsWith("ytsearch1:") && url.length() > "ytsearch1:".length();
+        if (!isHttp && !isSearch) {
+            call.reject("Please provide a valid http(s) URL or search query");
             return;
         }
 

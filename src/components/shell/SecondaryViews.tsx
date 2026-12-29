@@ -38,6 +38,7 @@ import type { TranslationKey } from '../../i18n/translations';
 import type { DspPresetName, StudioSettings, StudioTrack, VaultFilter, VaultMode, VisualizerMode } from '../../types/studio';
 import { VaultPlaylistsPanel } from '../workspace/VaultPlaylistsPanel';
 import { VaultSmartMixesPanel } from '../workspace/VaultSmartMixesPanel';
+import { OnlineMusicSearchPanel } from '../workspace/OnlineMusicSearchPanel';
 
 const VAULT_FILTER_KEY: Record<VaultFilter, TranslationKey> = {
   All: 'vault.filterAll',
@@ -82,6 +83,7 @@ const SOURCE_BADGE: Record<StudioTrack['sourceType'], { label: string; style: st
   direct: { label: 'DIRECT', style: 'bg-[#EEF2FF] text-[#3B5BDB]' },
   upload: { label: 'LOCAL', style: 'bg-[#DDF7C8] text-[#357A19]' },
   device: { label: 'DEVICE', style: 'bg-[#FFF0E8] text-[#FF5D0A]' },
+  online: { label: 'ONLINE', style: 'bg-[#E6F8FC] text-[#0E7490]' },
   demo: { label: 'DEMO', style: 'bg-[#F4F4F5] text-[#52525B]' },
 };
 
@@ -143,6 +145,7 @@ const VaultView: React.FC = () => {
     { id: 'tracks', label: t('vault.modeTracks'), count: tracks.length, icon: <Music className="h-3.5 w-3.5" /> },
     { id: 'playlists', label: t('vault.modePlaylists'), count: playlists.length, icon: <ListMusic className="h-3.5 w-3.5" /> },
     { id: 'mixes', label: t('vault.modeMixes'), icon: <Sparkles className="h-3.5 w-3.5" /> },
+    { id: 'online', label: t('vault.modeOnline'), icon: <Globe className="h-3.5 w-3.5" /> },
   ];
 
   return (
@@ -300,8 +303,10 @@ const VaultView: React.FC = () => {
         )}
       </div>
 
-      {/* Vault Body: Playlists | Smart Mixes | Track Rows */}
-      {vaultMode === 'playlists' ? (
+      {/* Vault Body: Online | Playlists | Smart Mixes | Track Rows */}
+      {vaultMode === 'online' ? (
+        <OnlineMusicSearchPanel />
+      ) : vaultMode === 'playlists' ? (
         <div className="rounded-[26px] border border-black/[0.04] bg-white p-5 shadow-[0_2px_14px_rgba(0,0,0,0.03)]">
           <VaultPlaylistsPanel />
         </div>
@@ -617,8 +622,10 @@ const DownloaderView: React.FC = () => {
 
       {/* Main 2-Column Layout */}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1.25fr)_minmax(340px,1fr)]">
-        {/* Left: Batch Link Paste + Drag & Drop Upload */}
+        {/* Left: Online Music Search + Batch Link Paste + Drag & Drop Upload */}
         <div className="flex flex-col gap-4">
+          <OnlineMusicSearchPanel />
+
           <form
             onSubmit={handleBatchSubmit}
             className="rounded-[24px] border border-black/[0.04] bg-white p-5 shadow-[0_2px_14px_rgba(0,0,0,0.03)]"

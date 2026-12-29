@@ -5,6 +5,7 @@ import {
   Download,
   Film,
   FolderSearch,
+  Globe,
   Heart,
   ListMusic,
   Loader2,
@@ -47,6 +48,7 @@ const SOURCE_BADGE: Record<TrackSourceType, { label: string; accent: string }> =
   direct: { label: 'DIRECT', accent: 'border-emerald-400/35 bg-emerald-500/15 text-emerald-300' },
   upload: { label: 'LOCAL', accent: 'border-sky-400/35 bg-sky-500/15 text-sky-300' },
   device: { label: 'DEVICE', accent: 'border-amber-400/40 bg-amber-500/16 text-amber-300' },
+  online: { label: 'ONLINE', accent: 'border-cyan-400/35 bg-cyan-500/15 text-cyan-300' },
 };
 
 const LED_COUNT = 12;
@@ -203,6 +205,10 @@ export const StudioPlayerDeck: React.FC = () => {
     uploadLocalFiles,
     isScanningDevice,
     scanDeviceMusic,
+    activeOnlineResult,
+    downloadingOnlineIds,
+    downloadOnlineTrack,
+    openOnlineSearch,
     t,
   } = useStudio();
 
@@ -214,6 +220,14 @@ export const StudioPlayerDeck: React.FC = () => {
   const hasTrack = currentTrack !== null;
   const isVideoTrack = currentTrack?.mediaKind === 'video';
   const showingVideo = Boolean(isVideoTrack && deckVideoMode);
+  const isStreamingOnline = Boolean(
+    activeOnlineResult && currentTrack?.id === `online-${activeOnlineResult.id}`,
+  );
+  const onlineDownloadProgress =
+    isStreamingOnline && activeOnlineResult
+      ? downloadingOnlineIds[activeOnlineResult.id]
+      : undefined;
+  const isDownloadingOnline = typeof onlineDownloadProgress === 'number';
   const badge = currentTrack
     ? (SOURCE_BADGE[currentTrack.sourceType] ?? SOURCE_BADGE.upload)
     : { label: 'READY', accent: 'border-white/15 bg-white/[0.06] text-white/60' };
@@ -221,6 +235,10 @@ export const StudioPlayerDeck: React.FC = () => {
   const handleSaveMedia = () => {
     if (!currentTrack) {
       pushToast('Deck is empty — upload an MP3/MP4 or paste a link first', 'info');
+      return;
+    }
+    if (isStreamingOnline && activeOnlineResult) {
+      void downloadOnlineTrack(activeOnlineResult);
       return;
     }
     const ext = isVideoTrack ? 'mp4' : 'mp3';
@@ -315,16 +333,36 @@ export const StudioPlayerDeck: React.FC = () => {
             <button
               type="button"
               onClick={handleSaveMedia}
-              disabled={!hasTrack}
-              aria-label={isVideoTrack ? t('deck.saveVideo') : t('deck.saveMp3')}
+              disabled={!hasTrack || isDownloadingOnline}
+              aria-label={
+                isStreamingOnline
+                  ? t('deck.saveToVault')
+                  : isVideoTrack
+                    ? t('deck.saveVideo')
+                    : t('deck.saveMp3')
+              }
               className={`liquid-glass-btn inline-flex h-8 cursor-pointer items-center gap-1 rounded-full border px-2.5 text-[11px] font-semibold transition active:scale-95 disabled:cursor-not-allowed disabled:opacity-45 touch-manipulation ${
-                currentTrack?.downloadUrl
-                  ? 'border-[#FF5D0A]/50 bg-[#FF5D0A]/16 text-[#FF8C42]'
-                  : 'border-white/10 bg-white/[0.04] text-white/80'
+                isStreamingOnline
+                  ? 'border-[#FF5D0A]/70 bg-[#FF5D0A] text-white shadow-[0_4px_12px_rgba(255,93,10,0.38)]'
+                  : currentTrack?.downloadUrl
+                    ? 'border-[#FF5D0A]/50 bg-[#FF5D0A]/16 text-[#FF8C42]'
+                    : 'border-white/10 bg-white/[0.04] text-white/80'
               }`}
             >
-              <Download className="h-3.5 w-3.5" />
-              <span>{isVideoTrack ? '.MP4' : '.MP3'}</span>
+              {isDownloadingOnline ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Download className="h-3.5 w-3.5" />
+              )}
+              <span>
+                {isDownloadingOnline
+                  ? `${onlineDownloadProgress}%`
+                  : isStreamingOnline
+                    ? t('deck.saveToVault')
+                    : isVideoTrack
+                      ? '.MP4'
+                      : '.MP3'}
+              </span>
             </button>
 
             <button
@@ -396,22 +434,38 @@ export const StudioPlayerDeck: React.FC = () => {
           <button
             type="button"
             onClick={handleSaveMedia}
-            disabled={!hasTrack}
+            disabled={!hasTrack || isDownloadingOnline}
             title={
-              currentTrack?.downloadUrl
-                ? `${isVideoTrack ? t('deck.saveVideo') : t('deck.saveMp3')}: ${currentTrack.title}`
-                : isVideoTrack
-                  ? t('deck.saveVideo')
-                  : t('deck.saveMp3')
+              isStreamingOnline
+                ? `${t('deck.saveToVault')}: ${currentTrack?.title}`
+                : currentTrack?.downloadUrl
+                  ? `${isVideoTrack ? t('deck.saveVideo') : t('deck.saveMp3')}: ${currentTrack.title}`
+                  : isVideoTrack
+                    ? t('deck.saveVideo')
+                    : t('deck.saveMp3')
             }
             className={`liquid-glass-btn inline-flex h-8 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full border px-3 text-[11px] font-semibold transition active:scale-95 disabled:cursor-not-allowed disabled:opacity-45 ${
-              currentTrack?.downloadUrl
-                ? 'border-[#FF5D0A]/50 bg-[#FF5D0A]/16 text-[#FF8C42] hover:bg-[#FF5D0A]/26'
-                : 'border-white/10 bg-white/[0.04] text-white/75 hover:border-white/20 hover:text-white'
+              isStreamingOnline
+                ? 'border-[#FF5D0A]/70 bg-[#FF5D0A] text-white shadow-[0_4px_14px_rgba(255,93,10,0.4)] hover:bg-[#FF6D22]'
+                : currentTrack?.downloadUrl
+                  ? 'border-[#FF5D0A]/50 bg-[#FF5D0A]/16 text-[#FF8C42] hover:bg-[#FF5D0A]/26'
+                  : 'border-white/10 bg-white/[0.04] text-white/75 hover:border-white/20 hover:text-white'
             }`}
           >
-            <Download className="h-3.5 w-3.5" />
-            <span>{isVideoTrack ? t('deck.saveVideo') : t('deck.saveMp3')}</span>
+            {isDownloadingOnline ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <Download className="h-3.5 w-3.5" />
+            )}
+            <span>
+              {isDownloadingOnline
+                ? `${onlineDownloadProgress}%`
+                : isStreamingOnline
+                  ? t('deck.saveToVault')
+                  : isVideoTrack
+                    ? t('deck.saveVideo')
+                    : t('deck.saveMp3')}
+            </span>
           </button>
 
           <button
@@ -619,6 +673,14 @@ export const StudioPlayerDeck: React.FC = () => {
               >
                 <Upload className="h-3.5 w-3.5 text-[#FF8C42]" />
                 <span>{t('deck.uploadFiles')}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => openOnlineSearch()}
+                className="liquid-glass-btn inline-flex min-h-[38px] cursor-pointer items-center gap-1.5 rounded-full border border-white/15 bg-white/[0.08] px-3.5 py-1.5 text-[12px] font-semibold text-white/90 backdrop-blur-md transition hover:border-white/25 hover:bg-white/14 active:scale-95 touch-manipulation"
+              >
+                <Globe className="h-3.5 w-3.5 text-[#FF8C42]" />
+                <span>{t('deck.searchOnline')}</span>
               </button>
               <button
                 type="button"

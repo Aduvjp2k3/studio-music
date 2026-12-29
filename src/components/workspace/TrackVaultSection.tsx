@@ -6,6 +6,7 @@ import {
   Download,
   Film,
   FolderSearch,
+  Globe,
   Heart,
   ListMusic,
   ListPlus,
@@ -27,6 +28,7 @@ import type { StudioTrack, TrackSourceType, VaultFilter, VaultMode } from '../..
 import type { TranslationKey } from '../../i18n/translations';
 import { VaultPlaylistsPanel } from './VaultPlaylistsPanel';
 import { VaultSmartMixesPanel } from './VaultSmartMixesPanel';
+import { OnlineMusicSearchPanel } from './OnlineMusicSearchPanel';
 
 const FILTER_LABEL_KEY: Record<VaultFilter, TranslationKey> = {
   All: 'vault.filterAll',
@@ -74,6 +76,12 @@ const SOURCE_BADGE: Record<
     shortLabel: 'DEV',
     className: 'bg-[#FFF2E6] text-[#C84A00]',
     darkClassName: 'bg-amber-500/18 text-amber-300',
+  },
+  online: {
+    label: 'ONLINE',
+    shortLabel: 'WEB',
+    className: 'bg-[#E6F8FC] text-[#0E7490]',
+    darkClassName: 'bg-cyan-500/20 text-cyan-300',
   },
   demo: {
     label: 'DEMO',
@@ -210,9 +218,10 @@ export const TrackVaultSection: React.FC = () => {
     : `${tracks.length} ${trackUnit}`;
 
   const vaultModeTabs: { id: VaultMode; label: string; count?: number; icon: React.ReactNode }[] = [
-    { id: 'tracks', label: t('vault.modeTracks'), count: tracks.length, icon: <Music className="h-3 w-3" /> },
-    { id: 'playlists', label: t('vault.modePlaylists'), count: playlists.length, icon: <ListMusic className="h-3 w-3" /> },
-    { id: 'mixes', label: t('vault.modeMixes'), icon: <Sparkles className="h-3 w-3" /> },
+    { id: 'tracks', label: t('vault.modeTracks'), count: tracks.length, icon: <Music className="h-3 w-3 shrink-0" /> },
+    { id: 'playlists', label: t('vault.modePlaylists'), count: playlists.length, icon: <ListMusic className="h-3 w-3 shrink-0" /> },
+    { id: 'mixes', label: t('vault.modeMixes'), icon: <Sparkles className="h-3 w-3 shrink-0" /> },
+    { id: 'online', label: t('vault.modeOnline'), icon: <Globe className="h-3 w-3 shrink-0" /> },
   ];
 
   return (
@@ -380,11 +389,11 @@ export const TrackVaultSection: React.FC = () => {
           </div>
         </div>
 
-        {/* Unified Vault Mode Switcher: Tracks | Playlists | Smart Mixes */}
+        {/* Unified Vault Mode Switcher: Tracks | Playlists | Mixes | Online */}
         <div
           role="tablist"
           aria-label="Vault library sections"
-          className={`grid grid-cols-3 gap-1 rounded-full border p-1 ${
+          className={`grid grid-cols-4 gap-1 rounded-full border p-1 ${
             isBlack
               ? 'border-white/[0.08] bg-[#16161C]'
               : 'border-black/[0.06] bg-[#F4F4F6]'
@@ -399,7 +408,7 @@ export const TrackVaultSection: React.FC = () => {
                 role="tab"
                 aria-selected={active}
                 onClick={() => setVaultMode(tab.id)}
-                className={`flex min-h-[34px] cursor-pointer items-center justify-center gap-1.5 rounded-full px-2 text-[11.5px] font-semibold transition active:scale-[0.98] touch-manipulation lg:min-h-[30px] ${
+                className={`flex min-h-[34px] min-w-0 cursor-pointer items-center justify-center gap-1 rounded-full px-1.5 text-[11px] font-semibold transition active:scale-[0.98] touch-manipulation lg:min-h-[30px] ${
                   active
                     ? isBlack
                       ? 'liquid-glass-accent bg-[#FF5D0A] text-white shadow-[0_3px_12px_rgba(255,93,10,0.34)]'
@@ -409,11 +418,11 @@ export const TrackVaultSection: React.FC = () => {
                       : 'text-[#52525B] hover:text-[#111112]'
                 }`}
               >
-                {tab.icon}
+                <span className="hidden min-[430px]:inline-flex">{tab.icon}</span>
                 <span className="truncate">{tab.label}</span>
                 {typeof tab.count === 'number' && tab.count > 0 && (
                   <span
-                    className={`rounded-full px-1.5 py-[1px] text-[9.5px] font-bold tabular-nums ${
+                    className={`hidden shrink-0 rounded-full px-1.5 py-[1px] text-[9.5px] font-bold tabular-nums sm:inline-block ${
                       active
                         ? 'bg-white/20 text-white'
                         : isBlack
@@ -557,9 +566,11 @@ export const TrackVaultSection: React.FC = () => {
         className="hidden"
       />
 
-      {/* Main Scrollable Body: Tracks | Playlists | Smart Mixes */}
+      {/* Main Scrollable Body: Tracks | Playlists | Smart Mixes | Online */}
       <div className="mobile-smooth-scroll -mx-1.5 space-y-1.5 overflow-visible px-1.5 pt-2.5 lg:min-h-0 lg:flex-1 lg:overflow-y-auto lg:[scrollbar-width:thin]">
-        {vaultMode === 'playlists' ? (
+        {vaultMode === 'online' ? (
+          <OnlineMusicSearchPanel compact />
+        ) : vaultMode === 'playlists' ? (
           <VaultPlaylistsPanel compact />
         ) : vaultMode === 'mixes' ? (
           <VaultSmartMixesPanel compact />
