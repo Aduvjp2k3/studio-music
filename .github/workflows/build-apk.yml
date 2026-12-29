@@ -14,12 +14,21 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Setup Node.js 22
         uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
+
+      - name: Resolve next release version (always new version on every push)
+        run: |
+          NEXT_VERSION=$(node scripts/resolve-next-version.mjs)
+          echo "Resolved release version: v${NEXT_VERSION}"
+          echo "VERSION=${NEXT_VERSION}" >> "$GITHUB_ENV"
+          echo "APP_VERSION=${NEXT_VERSION}" >> "$GITHUB_ENV"
 
       - name: Setup Java 21 (Temurin)
         uses: actions/setup-java@v4
@@ -37,6 +46,7 @@ jobs:
         run: |
           export ANDROID_VERSION_CODE=$((100 + GITHUB_RUN_NUMBER))
           echo "ANDROID_VERSION_CODE=$ANDROID_VERSION_CODE"
+          echo "APP_VERSION=$APP_VERSION"
           npx cap add android
           node scripts/prepare-android.mjs
           npx cap sync android
@@ -63,9 +73,6 @@ jobs:
             echo "ERROR: ANDROID_KEYSTORE_BASE64 secret is missing!"
             exit 1
           fi
-
-          VERSION=$(node -p "require('./package.json').version")
-          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
 
           UNSIGNED_APK="android/app/build/outputs/apk/release/app-release-unsigned.apk"
           if [ ! -f "$UNSIGNED_APK" ]; then
@@ -103,7 +110,7 @@ jobs:
             YOUR-MUSIC-Android.apk
           if-no-files-found: error
 
-      - name: Publish signed APKs to GitHub Release
+      - name: Publish signed APKs to new Latest GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -111,11 +118,17 @@ jobs:
           TAG="v${VERSION}"
           VERSIONED_APK="YOUR-MUSIC-v${VERSION}-Android.apk"
           EVERGREEN_APK="YOUR-MUSIC-Android.apk"
+          COMMIT_MSG=$(git log -1 --pretty=%s || echo "Latest updates")
 
           if ! gh release view "$TAG" >/dev/null 2>&1; then
             gh release create "$TAG" \
+              "$VERSIONED_APK" \
+              "$EVERGREEN_APK" \
+              --target "$GITHUB_SHA" \
+              --latest \
               --title "YOUR MUSIC ${TAG}" \
-              --notes "In-place updatable Android APK signed with persistent release keystore. Features Playlists, editable Up Next Queue, Auto Smart Mixes, Liquid Glass button mode, playable MP4 video music edits with full Web Audio DSP, and on-device MP3/MP4 downloads."
+              --notes "Latest update: ${COMMIT_MSG}. In-place updatable Android APK signed with persistent release keystore, Playlists, Up Next Queue, Smart Mixes, Liquid Glass buttons, and playable MP4 video edits."
+          else
+            gh release upload "$TAG" "$VERSIONED_APK" "$EVERGREEN_APK" --clobber
+            gh release edit "$TAG" --latest
           fi
-
-          gh release upload "$TAG" "$VERSIONED_APK" "$EVERGREEN_APK" --clobber

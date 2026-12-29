@@ -20,12 +20,20 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Setup Node.js 22
         uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
+
+      - name: Resolve matching release version
+        run: |
+          NEXT_VERSION=$(node scripts/resolve-next-version.mjs)
+          echo "Deploying web PWA version: v${NEXT_VERSION}"
+          echo "APP_VERSION=${NEXT_VERSION}" >> "$GITHUB_ENV"
 
       - name: Install dependencies
         run: npm ci

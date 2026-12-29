@@ -182,7 +182,9 @@ function patchBuildGradle() {
   }
 
   const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
-  const versionName = String(pkg.version || '1.3.0').trim();
+  const versionName = String(process.env.APP_VERSION || pkg.version || '1.3.0')
+    .trim()
+    .replace(/^v/i, '');
   const parsedCode = Number(process.env.ANDROID_VERSION_CODE);
   const versionCode = Number.isFinite(parsedCode) && parsedCode >= 1 ? Math.floor(parsedCode) : 3;
 

@@ -84,10 +84,14 @@ function optionalCompanionApiProxy(): Plugin {
   };
 }
 
+const appVersion = String(process.env.APP_VERSION || pkg.version || '1.0.0')
+  .trim()
+  .replace(/^v/i, '');
+
 export default defineConfig({
   base: './',
   define: {
-    __APP_VERSION__: JSON.stringify(pkg.version),
+    __APP_VERSION__: JSON.stringify(appVersion),
   },
   plugins: [react(), tailwindcss(), optionalCompanionApiProxy()],
   server: {
