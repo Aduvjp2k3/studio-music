@@ -290,6 +290,11 @@ export const TRANSLATIONS = {
     'settings.checkUpdates': 'Check for Updates',
     'settings.downloadUpdateApk': 'Download Update (.APK)',
     'settings.inPlaceHint': 'Signed with persistent release key — updates cleanly in place without losing your music.',
+    'settings.updateCheckFailed': 'Check failed',
+    'settings.viewReleases': 'Open Releases',
+    'settings.updateFailedToast': 'Could not reach update servers — check your connection or open Releases.',
+    'settings.upToDateToast': 'YOUR MUSIC is up to date',
+    'settings.updateAvailableToast': 'ready to download!',
   },
   vi: {
     // Navigation
@@ -580,6 +585,11 @@ export const TRANSLATIONS = {
     'settings.checkUpdates': 'Kiểm tra cập nhật',
     'settings.downloadUpdateApk': 'Tải bản cập nhật (.APK)',
     'settings.inPlaceHint': 'Ký bằng khóa phát hành cố định — cập nhật đè trực tiếp không mất nhạc đã lưu.',
+    'settings.updateCheckFailed': 'Lỗi kiểm tra',
+    'settings.viewReleases': 'Mở trang phát hành',
+    'settings.updateFailedToast': 'Không thể kết nối máy chủ cập nhật — hãy kiểm tra mạng hoặc mở trang phát hành.',
+    'settings.upToDateToast': 'YOUR MUSIC đang ở bản mới nhất',
+    'settings.updateAvailableToast': 'đã sẵn sàng tải xuống!',
   },
 } as const;
 

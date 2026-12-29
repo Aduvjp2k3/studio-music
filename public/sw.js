@@ -1,4 +1,4 @@
-const CACHE_NAME = 'your-music-v1.6.1';
+const CACHE_NAME = 'your-music-v1.7.2';
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
@@ -37,8 +37,8 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
 
-  // Never intercept or cache companion backend API routes
-  if (url.pathname.includes('/api/')) return;
+  // Never intercept or cache companion backend API routes or live version manifests
+  if (url.pathname.includes('/api/') || url.pathname.endsWith('/version.json')) return;
 
   // Network-first strategy for HTML navigation requests
   if (request.mode === 'navigate' || request.destination === 'document') {

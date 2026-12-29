@@ -877,12 +877,15 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     setInstallModalOpen(true);
   }, []);
 
-  // Check GitHub Releases for a newer YOUR MUSIC version
+  const didAutoCheckUpdateRef = useRef(false);
+
+  // Check GitHub Releases (with zero-rate-limit CDN fallback) for a newer YOUR MUSIC version
   const checkForUpdates = useCallback(
     async (notify = false): Promise<AppUpdateInfo> => {
       setUpdateInfo((prev) => ({ ...prev, checking: true, error: undefined }));
-      const latest = await fetchLatestRelease();
+      const latest = await fetchLatestRelease({ force: notify });
       setUpdateInfo(latest);
+      const lang = settingsRef.current.language;
 
       if (latest.hasUpdate) {
         addNotification({
@@ -891,13 +894,19 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           type: 'system',
         });
         if (notify) {
-          pushToast(`Update available: v${latest.latestVersion} ready to download!`, 'success');
+          pushToast(
+            `v${latest.latestVersion} ${translate(lang, 'settings.updateAvailableToast')}`,
+            'success',
+          );
         }
       } else if (notify) {
         if (latest.error) {
-          pushToast('Could not check for updates right now — try again shortly.', 'warning');
+          pushToast(translate(lang, 'settings.updateFailedToast'), 'warning');
         } else {
-          pushToast(`YOUR MUSIC v${APP_VERSION} is up to date!`, 'success');
+          pushToast(
+            `${translate(lang, 'settings.upToDateToast')} (v${APP_VERSION})!`,
+            'success',
+          );
         }
       }
 
@@ -906,8 +915,10 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     [addNotification, pushToast],
   );
 
-  // Quiet single update check on launch
+  // Quiet single update check on launch (deduplicated across React StrictMode)
   useEffect(() => {
+    if (didAutoCheckUpdateRef.current) return;
+    didAutoCheckUpdateRef.current = true;
     void checkForUpdates(false);
   }, [checkForUpdates]);
 

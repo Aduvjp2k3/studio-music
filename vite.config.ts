@@ -88,12 +88,71 @@ const appVersion = String(process.env.APP_VERSION || pkg.version || '1.0.0')
   .trim()
   .replace(/^v/i, '');
 
+function buildVersionManifestJson(version: string): string {
+  return JSON.stringify(
+    {
+      version,
+      tag: `v${version}`,
+      apkUrl:
+        'https://github.com/Aduvjp2k3/studio-music/releases/latest/download/YOUR-MUSIC-Android.apk',
+      releaseUrl: `https://github.com/Aduvjp2k3/studio-music/releases/tag/v${version}`,
+      builtAt: new Date().toISOString(),
+    },
+    null,
+    2,
+  );
+}
+
+function emitVersionManifestPlugin(version: string): Plugin {
+  const serveManifest = (
+    req: http.IncomingMessage,
+    res: http.ServerResponse,
+    next: () => void,
+  ) => {
+    const pathname = (req.url || '').split('?')[0];
+    if (pathname === '/version.json') {
+      const body = buildVersionManifestJson(version);
+      res.writeHead(200, {
+        'Content-Type': 'application/json; charset=utf-8',
+        'Content-Length': Buffer.byteLength(body),
+        'Cache-Control': 'no-store',
+        'Access-Control-Allow-Origin': '*',
+      });
+      res.end(body);
+      return;
+    }
+    next();
+  };
+
+  return {
+    name: 'emit-version-manifest',
+    configureServer(server) {
+      server.middlewares.use(serveManifest);
+    },
+    configurePreviewServer(server) {
+      server.middlewares.use(serveManifest);
+    },
+    generateBundle() {
+      this.emitFile({
+        type: 'asset',
+        fileName: 'version.json',
+        source: buildVersionManifestJson(version),
+      });
+    },
+  };
+}
+
 export default defineConfig({
   base: './',
   define: {
     __APP_VERSION__: JSON.stringify(appVersion),
   },
-  plugins: [react(), tailwindcss(), optionalCompanionApiProxy()],
+  plugins: [
+    react(),
+    tailwindcss(),
+    optionalCompanionApiProxy(),
+    emitVersionManifestPlugin(appVersion),
+  ],
   server: {
     port: 5173,
     strictPort: false,

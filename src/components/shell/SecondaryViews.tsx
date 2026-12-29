@@ -1735,14 +1735,18 @@ const SettingsView: React.FC = () => {
                     ? 'bg-[#FFF0E8] text-[#FF5D0A]'
                     : updateInfo.checking
                       ? 'bg-[#F4F4F5] text-[#52525B]'
-                      : 'bg-[#DDF7C8] text-[#357A19]'
+                      : updateInfo.error
+                        ? 'bg-[#FEF3C7] text-[#B45309]'
+                        : 'bg-[#DDF7C8] text-[#357A19]'
                 }`}
               >
                 {updateInfo.hasUpdate
                   ? `${t('settings.updateAvailable')} · v${updateInfo.latestVersion}`
                   : updateInfo.checking
                     ? t('settings.checkingUpdates')
-                    : t('settings.upToDate')}
+                    : updateInfo.error
+                      ? t('settings.updateCheckFailed')
+                      : t('settings.upToDate')}
               </span>
             </div>
 
@@ -1750,7 +1754,7 @@ const SettingsView: React.FC = () => {
               <span className="inline-flex items-center gap-1.5 rounded-full bg-[#F4F4F5] px-3 py-1 font-mono text-[11.5px] font-semibold text-[#111112]">
                 v{appVersion}
               </span>
-              {updateInfo.latestVersion && (
+              {!updateInfo.error && updateInfo.latestVersion && (
                 <span className="inline-flex items-center gap-1.5 rounded-full bg-[#F4F4F5] px-3 py-1 font-mono text-[11.5px] font-medium text-[#52525B]">
                   → v{updateInfo.latestVersion}
                 </span>
@@ -1774,7 +1778,7 @@ const SettingsView: React.FC = () => {
                 </span>
               </button>
 
-              {updateInfo.hasUpdate && (
+              {updateInfo.hasUpdate ? (
                 <a
                   href={updateInfo.apkUrl}
                   target="_blank"
@@ -1784,7 +1788,17 @@ const SettingsView: React.FC = () => {
                   <Download className="h-3.5 w-3.5" />
                   <span>{t('settings.downloadUpdateApk')}</span>
                 </a>
-              )}
+              ) : updateInfo.error ? (
+                <a
+                  href={updateInfo.releaseUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex h-10 items-center gap-1.5 rounded-full border border-black/[0.08] bg-[#F4F4F5] px-4 text-xs font-semibold text-[#111112] transition hover:border-[#FF5D0A] hover:text-[#FF5D0A]"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  <span>{t('settings.viewReleases')}</span>
+                </a>
+              ) : null}
             </div>
           </div>
         </div>
