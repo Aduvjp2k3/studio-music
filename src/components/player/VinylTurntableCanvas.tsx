@@ -6,9 +6,10 @@ export interface VinylTurntableCanvasProps {
   mode: VisualizerMode;
   coverUrl?: string | null;
   isPlaying: boolean;
-  currentTime: number;
-  duration: number;
+  currentTime?: number;
+  duration?: number;
   speed: number;
+  fxExpanded?: boolean;
   onScratchDelta?: (deltaSec: number) => void;
   onTogglePlay?: () => void;
   stageMode?: boolean;
@@ -40,6 +41,7 @@ export const VinylTurntableCanvas: React.FC<VinylTurntableCanvasProps> = ({
   currentTime,
   duration,
   speed,
+  fxExpanded = true,
   onScratchDelta,
   onTogglePlay,
   stageMode = false,
@@ -56,6 +58,7 @@ export const VinylTurntableCanvas: React.FC<VinylTurntableCanvasProps> = ({
     currentTime,
     duration,
     speed,
+    fxExpanded,
     stageMode,
     onScratchDelta,
     onTogglePlay,
@@ -66,6 +69,7 @@ export const VinylTurntableCanvas: React.FC<VinylTurntableCanvasProps> = ({
     currentTime,
     duration,
     speed,
+    fxExpanded,
     stageMode,
     onScratchDelta,
     onTogglePlay,
@@ -79,6 +83,7 @@ export const VinylTurntableCanvas: React.FC<VinylTurntableCanvasProps> = ({
   const vinylAngleRef = useRef(0);
   const angularVelRef = useRef(0);
   const tonearmAngleRef = useRef(-0.1); // parked cleanly on tonearm rest cradle
+  const platterScaleRef = useRef(fxExpanded ? 0.88 : 1.05);
   const radialSmoothRef = useRef<Float32Array>(new Float32Array(72));
   const spectrumPeaksRef = useRef<Float32Array>(new Float32Array(32));
   const spectrumSmoothRef = useRef<Float32Array>(new Float32Array(32));
@@ -103,27 +108,58 @@ export const VinylTurntableCanvas: React.FC<VinylTurntableCanvasProps> = ({
   });
 
   const [isScratching, setIsScratching] = useState(false);
+  const wakeLoopRef = useRef<() => void>(() => {});
 
-  // Load album artwork into HTMLImageElement
+  // Load album artwork into HTMLImageElement (supports data: URLs, blob: URLs, local WebP & remote CORS/non-CORS covers)
   useEffect(() => {
+    let cancelled = false;
     coverLoadedRef.current = false;
     if (!coverUrl) {
       coverImgRef.current = null;
+      wakeLoopRef.current();
       return;
     }
-    const img = new Image();
-    img.crossOrigin = 'anonymous';
-    img.onload = () => {
-      coverImgRef.current = img;
-      coverLoadedRef.current = true;
+
+    const loadImage = (useCors: boolean) => {
+      const img = new Image();
+      if (useCors) {
+        img.crossOrigin = 'anonymous';
+      }
+      img.onload = () => {
+        if (cancelled) return;
+        if (img.naturalWidth > 0 && img.naturalHeight > 0) {
+          coverImgRef.current = img;
+          coverLoadedRef.current = true;
+          wakeLoopRef.current();
+        }
+      };
+      img.onerror = () => {
+        if (cancelled) return;
+        if (useCors) {
+          loadImage(false);
+        } else {
+          coverImgRef.current = null;
+          coverLoadedRef.current = false;
+          wakeLoopRef.current();
+        }
+      };
+      img.src = coverUrl;
     };
-    img.onerror = () => {
-      coverLoadedRef.current = false;
+
+    const isInlineOrBlob = coverUrl.startsWith('data:') || coverUrl.startsWith('blob:');
+    loadImage(!isInlineOrBlob);
+
+    return () => {
+      cancelled = true;
     };
-    img.src = coverUrl;
   }, [coverUrl]);
 
-  // High-DPI ResizeObserver + 60fps Canvas Render Loop
+  // Wake rAF loop immediately when playback state, mode, speed, fxExpanded, or stage changes
+  useEffect(() => {
+    wakeLoopRef.current();
+  }, [isPlaying, mode, speed, fxExpanded, stageMode, currentTime, duration]);
+
+  // High-DPI ResizeObserver + Battery-Guarded 120Hz–165Hz Canvas Render Loop
   useEffect(() => {
     const container = containerRef.current;
     const canvas = canvasRef.current;
@@ -132,6 +168,11 @@ export const VinylTurntableCanvas: React.FC<VinylTurntableCanvasProps> = ({
     let width = container.clientWidth || 640;
     let height = container.clientHeight || 300;
     let dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+    let rafId = 0;
+    let isLoopRunning = false;
+    let idleSettleFrames = 0;
+    let lastTs = performance.now();
 
     const resize = () => {
       if (!container || !canvas) return;
@@ -142,14 +183,12 @@ export const VinylTurntableCanvas: React.FC<VinylTurntableCanvasProps> = ({
       canvas.height = Math.floor(height * dpr);
       canvas.style.width = `${width}px`;
       canvas.style.height = `${height}px`;
+      wakeLoopRef.current();
     };
 
     resize();
     const ro = new ResizeObserver(resize);
     ro.observe(container);
-
-    let rafId = 0;
-    let lastTs = performance.now();
 
     // Cache main 2D context once (zero per-frame lookup overhead)
     const mainCtx = canvas.getContext('2d', { alpha: true });
@@ -271,17 +310,39 @@ export const VinylTurntableCanvas: React.FC<VinylTurntableCanvasProps> = ({
       dt: number,
       nowSec: number,
       m: RealtimeAudioMetrics,
-    ) => {
-      const { isPlaying: playing, currentTime: cur, duration: dur, speed: spd, stageMode: stage } =
-        propsRef.current;
+    ): boolean => {
+      const {
+        isPlaying: playing,
+        currentTime: propCur,
+        duration: propDur,
+        speed: spd,
+        fxExpanded: isFxOpen,
+        stageMode: stage,
+      } = propsRef.current;
+      const snap = audioEngine.getSnapshot();
+      const cur = propCur ?? snap.currentTime;
+      const dur = propDur ?? snap.duration;
 
       const isCompact = !stage && w < 440;
+      const targetScale = stage || isCompact ? 1 : isFxOpen ? 0.88 : 1.05;
+      platterScaleRef.current +=
+        (targetScale - platterScaleRef.current) * (1 - Math.exp(-8.5 * dt));
+
       const cx = stage ? w * 0.49 : isCompact ? w * 0.44 : w * 0.485;
-      const cy = isCompact ? h * 0.58 : h * 0.51;
+      const cy = isCompact ? h * 0.48 : h * 0.51;
       const minDim = Math.min(w, h);
-      const platterR = isCompact
-        ? Math.max(54, Math.min(w * 0.245, h * 0.285))
+      const topSafeMargin = isCompact ? 16 : 12;
+      const bottomSafeMargin = isCompact ? 26 : 14;
+      const maxOuterR = Math.max(
+        60,
+        Math.min(cy - topSafeMargin, h - cy - bottomSafeMargin, cx - 12),
+      );
+      const baseR = isCompact
+        ? Math.max(46, Math.min(w * 0.25, (maxOuterR - 4) / 1.32))
         : Math.max(68, minDim * (stage ? 0.345 : 0.365));
+      const platterR = isCompact || stage
+        ? baseR
+        : Math.min(minDim * 0.41, Math.max(62, baseR * platterScaleRef.current));
       platterGeomRef.current = { cx, cy, r: platterR };
 
       // 1. True delta-time physics inertia spin (identical feel at 60Hz, 120Hz, 144Hz, 165Hz)
@@ -312,10 +373,11 @@ export const VinylTurntableCanvas: React.FC<VinylTurntableCanvasProps> = ({
       ctx.arc(cx, cy, platterR * 1.15, 0, Math.PI * 2);
       ctx.stroke();
 
-      // 3. 72 Radial Audio-Reactive Studio Orange FFT Halo Bars (delta-time exponential smoothing)
+      // 3. 72 Radial Audio-Reactive Studio Orange FFT Halo Bars (clamped cleanly inside safe top/bottom clearance)
       const barCount = 72;
       const innerHaloR = platterR * 1.065;
-      const maxBarLen = platterR * (stage ? 0.34 : 0.29);
+      const rawMaxBarLen = platterR * (stage ? 0.34 : isCompact ? 0.24 : 0.29);
+      const maxBarLen = Math.max(8, Math.min(rawMaxBarLen, maxOuterR - innerHaloR - 3));
       const smooth = radialSmoothRef.current;
       const fftAlpha = 1 - Math.exp(-22 * dt);
 
@@ -328,8 +390,8 @@ export const VinylTurntableCanvas: React.FC<VinylTurntableCanvasProps> = ({
         const symIdx = i < barCount / 2 ? i : barCount - 1 - i;
         const binIdx = Math.min(96, Math.floor((symIdx / (barCount / 2)) * 68));
         const rawNorm = m.bins[binIdx] / 255;
-        const idleBreath = playing ? 0 : 0.045 + 0.02 * Math.sin(nowSec * 1.6 + i * 0.25);
-        const target = Math.max(idleBreath, rawNorm * (0.85 + m.bass * 0.35));
+        const restingBar = 0.04;
+        const target = playing ? Math.max(restingBar, rawNorm * (0.85 + m.bass * 0.35)) : restingBar;
         smooth[i] += (target - smooth[i]) * fftAlpha;
 
         const barLen = 3 + smooth[i] * maxBarLen;
@@ -416,7 +478,13 @@ export const VinylTurntableCanvas: React.FC<VinylTurntableCanvasProps> = ({
       ctx.clip();
 
       if (coverLoadedRef.current && coverImgRef.current) {
-        ctx.drawImage(coverImgRef.current, -labelR, -labelR, labelR * 2, labelR * 2);
+        const img = coverImgRef.current;
+        const iw = img.naturalWidth || img.width;
+        const ih = img.naturalHeight || img.height;
+        const side = Math.min(iw, ih);
+        const sx = (iw - side) / 2;
+        const sy = (ih - side) / 2;
+        ctx.drawImage(img, sx, sy, side, side, -labelR, -labelR, labelR * 2, labelR * 2);
       } else {
         const fb = ctx.createLinearGradient(-labelR, -labelR, labelR, labelR);
         fb.addColorStop(0, '#FF5D0A');
@@ -601,6 +669,22 @@ export const VinylTurntableCanvas: React.FC<VinylTurntableCanvasProps> = ({
       ctx.arc(0, 0, platterR * 0.045, 0, Math.PI * 2);
       ctx.fill();
       ctx.restore();
+
+      // Return true when platter, tonearm, scratch glow, and FFT halo are fully settled at rest
+      if (playing || dragRef.current.active) return false;
+      let maxBarDelta = 0;
+      for (let i = 0; i < barCount; i++) {
+        const d = Math.abs(smooth[i] - 0.04);
+        if (d > maxBarDelta) maxBarDelta = d;
+      }
+      return (
+        Math.abs(angularVelRef.current) < 0.008 &&
+        Math.abs(targetArmAngle - tonearmAngleRef.current) < 0.003 &&
+        Math.abs(targetScale - platterScaleRef.current) < 0.004 &&
+        scratchGlowRef.current < 0.01 &&
+        m.bass < 0.012 &&
+        maxBarDelta < 0.012
+      );
     };
 
     const drawOscilloscope = (
@@ -800,8 +884,8 @@ export const VinylTurntableCanvas: React.FC<VinylTurntableCanvasProps> = ({
       for (let i = 0; i < count; i++) {
         const binIdx = Math.min(96, Math.floor((i / count) * 74));
         const raw = m.bins[binIdx] / 255;
-        const idle = playing ? 0 : 0.06 + 0.03 * Math.sin(nowSec * 1.8 + i * 0.35);
-        const target = Math.max(idle, raw * (0.9 + m.bass * 0.22));
+        const restingBar = 0.055;
+        const target = playing ? Math.max(restingBar, raw * (0.9 + m.bass * 0.22)) : restingBar;
         smooth[i] += (target - smooth[i]) * specAlpha;
 
         if (smooth[i] > peaks[i]) {
@@ -970,10 +1054,26 @@ export const VinylTurntableCanvas: React.FC<VinylTurntableCanvasProps> = ({
       ctx.restore();
     };
 
+    const stopLoop = () => {
+      if (rafId !== 0) {
+        window.cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
+      isLoopRunning = false;
+    };
+
     const renderFrame = (nowMs: number) => {
+      rafId = 0;
+      if (document.hidden) {
+        isLoopRunning = false;
+        return;
+      }
+
       const dt = Math.min(0.05, Math.max(0.001, (nowMs - lastTs) / 1000));
       lastTs = nowMs;
       const nowSec = nowMs / 1000;
+
+      let modeSettled = false;
 
       if (mainCtx) {
         mainCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -981,25 +1081,77 @@ export const VinylTurntableCanvas: React.FC<VinylTurntableCanvasProps> = ({
 
         const metrics = audioEngine.getRealtimeMetrics();
         const activeMode = propsRef.current.mode;
+        const playing = propsRef.current.isPlaying;
 
         if (activeMode === 'vinyl') {
-          drawVinylHalo(mainCtx, width, height, dt, nowSec, metrics);
+          modeSettled = drawVinylHalo(mainCtx, width, height, dt, nowSec, metrics);
         } else if (activeMode === 'oscilloscope') {
           drawOscilloscope(mainCtx, width, height, nowSec, metrics);
+          modeSettled = !playing && metrics.bass < 0.012 && metrics.mid < 0.012 && metrics.treble < 0.012;
         } else if (activeMode === 'spectrum3d') {
           drawSpectrum3D(mainCtx, width, height, dt, nowSec, metrics);
+          if (!playing && metrics.bass < 0.012) {
+            const sm = spectrumSmoothRef.current;
+            const pk = spectrumPeaksRef.current;
+            let maxDelta = 0;
+            for (let i = 0; i < sm.length; i++) {
+              const d = Math.max(Math.abs(sm[i] - 0.055), Math.abs(pk[i] - 0.055));
+              if (d > maxDelta) maxDelta = d;
+            }
+            modeSettled = maxDelta < 0.012;
+          }
         } else {
           drawOrbitalSynth(mainCtx, width, height, dt, nowSec, metrics);
+          modeSettled = !playing && metrics.bass < 0.012 && metrics.mid < 0.012 && metrics.treble < 0.012;
         }
+      }
+
+      // Battery Guard: once paused animations settle cleanly, draw final settled frame and stop rAF (0% idle CPU/GPU)
+      if (modeSettled && !propsRef.current.isPlaying && !dragRef.current.active) {
+        idleSettleFrames += 1;
+        if (idleSettleFrames >= 2) {
+          isLoopRunning = false;
+          return;
+        }
+      } else {
+        idleSettleFrames = 0;
       }
 
       rafId = window.requestAnimationFrame(renderFrame);
     };
 
-    rafId = window.requestAnimationFrame(renderFrame);
+    const startLoop = () => {
+      if (document.hidden) return;
+      idleSettleFrames = 0;
+      if (isLoopRunning) return;
+      isLoopRunning = true;
+      lastTs = performance.now();
+      rafId = window.requestAnimationFrame(renderFrame);
+    };
+
+    wakeLoopRef.current = startLoop;
+
+    const handleVisibilityChange = () => {
+      if (document.hidden) {
+        stopLoop();
+      } else {
+        startLoop();
+      }
+    };
+
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    // Wake briefly on track seeks while paused so tonearm glides to the new groove
+    const unsubAudio = audioEngine.subscribe(() => {
+      startLoop();
+    });
+
+    startLoop();
     return () => {
-      window.cancelAnimationFrame(rafId);
+      stopLoop();
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      unsubAudio();
       ro.disconnect();
+      wakeLoopRef.current = () => {};
     };
   }, [audioEngine]);
 
@@ -1023,6 +1175,7 @@ export const VinylTurntableCanvas: React.FC<VinylTurntableCanvasProps> = ({
       startY: y,
     };
     setIsScratching(true);
+    wakeLoopRef.current();
   };
 
   const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {

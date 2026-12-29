@@ -44,8 +44,6 @@ export const CinemaStageModal: React.FC = () => {
     setStageModeOpen,
     currentTrack,
     isPlaying,
-    currentTime,
-    duration,
     volume,
     setVolume,
     muted,
@@ -136,6 +134,8 @@ export const CinemaStageModal: React.FC = () => {
                     <img
                       src={currentTrack.coverUrl}
                       alt={currentTrack.title}
+                      loading="lazy"
+                      decoding="async"
                       className="h-full w-full object-cover"
                     />
                   ) : (
@@ -165,7 +165,7 @@ export const CinemaStageModal: React.FC = () => {
                   </div>
                   <p className="truncate text-[11.5px] text-white/55 sm:text-[12px]">
                     {currentTrack
-                      ? `${currentTrack.artist} · ${currentTrack.bpm} BPM · ${t('deck.fx')}: ${presetDisplay}`
+                      ? `${currentTrack.artist}${currentTrack.bpm && currentTrack.bpm > 0 ? ` · ${currentTrack.bpm} BPM` : ''} · ${t('deck.fx')}: ${presetDisplay}`
                       : t('deck.emptySubtitle')}
                   </p>
                 </div>
@@ -225,8 +225,6 @@ export const CinemaStageModal: React.FC = () => {
               mode={visualizerMode}
               coverUrl={currentTrack?.coverUrl ?? null}
               isPlaying={Boolean(hasTrack && isPlaying)}
-              currentTime={hasTrack ? currentTime : 0}
-              duration={hasTrack ? duration : 1}
               speed={dsp.speed}
               onScratchDelta={hasTrack ? nudgeScratch : undefined}
               onTogglePlay={hasTrack ? togglePlay : undefined}

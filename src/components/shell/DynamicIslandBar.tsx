@@ -20,6 +20,7 @@ import {
   Upload,
   X,
 } from 'lucide-react';
+import { usePlaybackProgress } from '../../context/PlaybackProgressContext';
 import { useStudio } from '../../context/StudioContext';
 import type { NotificationItem } from '../../types/studio';
 
@@ -40,6 +41,7 @@ const NOTIF_ICON: Record<NotificationItem['type'], React.ReactNode> = {
 
 export const DynamicIslandBar: React.FC = () => {
   const {
+    activeTab,
     tracks,
     currentTrack,
     currentTrackId,
@@ -48,9 +50,6 @@ export const DynamicIslandBar: React.FC = () => {
     playPrev,
     isPlaying,
     togglePlay,
-    currentTime,
-    duration,
-    seekTo,
     toggleFavorite,
     uploadLocalFiles,
     pasteFromClipboard,
@@ -66,6 +65,7 @@ export const DynamicIslandBar: React.FC = () => {
     scanDeviceMusic,
     t,
   } = useStudio();
+  const { currentTime, duration, seekTo, setIsSeeking } = usePlaybackProgress();
 
   const [expanded, setExpanded] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
@@ -129,8 +129,15 @@ export const DynamicIslandBar: React.FC = () => {
     setNotifOpen(false);
   };
 
-  const effectiveBpm = currentTrack ? Math.round(currentTrack.bpm * dsp.speed) : null;
+  const effectiveBpm =
+    currentTrack?.bpm && currentTrack.bpm > 0
+      ? Math.round(currentTrack.bpm * dsp.speed)
+      : null;
   const spinDurationSec = (4.2 / Math.max(0.55, Math.min(1.45, dsp.speed))).toFixed(2);
+
+  if (activeTab === 'deck') {
+    return null;
+  }
 
   return (
     <div className="relative z-40 flex w-full items-center justify-between gap-2.5 lg:hidden">
@@ -189,6 +196,8 @@ export const DynamicIslandBar: React.FC = () => {
           <img
             src={currentTrack.coverUrl}
             alt={currentTrack.title}
+            loading="lazy"
+            decoding="async"
             style={isPlaying ? { animationDuration: `${spinDurationSec}s` } : undefined}
             className={`h-7 w-7 shrink-0 rounded-full object-cover ring-1 ring-white/25 ${
               isPlaying ? 'animate-vinyl-spin' : ''
@@ -430,6 +439,8 @@ export const DynamicIslandBar: React.FC = () => {
                       <img
                         src={currentTrack.coverUrl}
                         alt={currentTrack.title}
+                        loading="lazy"
+                        decoding="async"
                         className="h-full w-full object-cover"
                       />
                     </div>
@@ -486,6 +497,9 @@ export const DynamicIslandBar: React.FC = () => {
                       max={Math.max(duration, 1)}
                       step={0.1}
                       value={Math.min(currentTime, Math.max(duration, 1))}
+                      onPointerDown={() => setIsSeeking(true)}
+                      onPointerUp={() => setIsSeeking(false)}
+                      onPointerCancel={() => setIsSeeking(false)}
                       onChange={(e) => seekTo(Number(e.target.value))}
                       aria-label="Seek track position"
                       className="studio-range w-full"
@@ -574,6 +588,8 @@ export const DynamicIslandBar: React.FC = () => {
                             <img
                               src={t.coverUrl}
                               alt={t.title}
+                              loading="lazy"
+                              decoding="async"
                               className="h-6 w-6 rounded-full object-cover"
                             />
                             <span className="max-w-[100px] truncate">{t.title}</span>

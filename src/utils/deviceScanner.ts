@@ -64,7 +64,7 @@ export async function scanNativeDeviceAudio(): Promise<StudioTrack[]> {
       artist: item.artist || 'Unknown Artist',
       album: item.album || undefined,
       genre: folder,
-      bpm: 96 + (stableHash(item.id || item.title) % 36),
+      bpm: null,
       duration:
         typeof item.duration === 'number' && item.duration > 0 ? item.duration : 180,
       coverUrl,

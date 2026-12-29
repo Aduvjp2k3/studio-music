@@ -17,6 +17,10 @@ export const LIBRARY_PATH = path.join(DOWNLOADS_DIR, 'library.json');
 export const BIN_DIR = path.join(SERVER_DIR, 'bin');
 
 const MAX_DIRECT_BYTES = 200 * 1024 * 1024; // 200 MB
+export const MAX_CONCURRENT_JOBS = Math.min(
+  3,
+  Math.max(1, Number.parseInt(process.env.MAX_CONCURRENT_JOBS || '2', 10) || 2),
+);
 const TIKWM_API_BASE = 'https://www.tikwm.com';
 const USER_AGENT =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36';
@@ -68,6 +72,51 @@ const MIME_TO_IMAGE_EXT = {
 };
 
 let cachedCapabilities = null;
+
+// In-process semaphore/queue limiting active yt-dlp / download jobs to prevent OOM
+let activeDownloadJobs = 0;
+/** @type {Array<{ resolve: () => void, onQueuePosition?: (position: number) => void }>} */
+const downloadWaitQueue = [];
+
+function notifyWaitQueuePositions() {
+  for (let i = 0; i < downloadWaitQueue.length; i += 1) {
+    const waiter = downloadWaitQueue[i];
+    try {
+      waiter.onQueuePosition?.(i + 1);
+    } catch {
+      // ignore callback errors
+    }
+  }
+}
+
+export function getDownloadQueueStats() {
+  return {
+    maxConcurrentJobs: MAX_CONCURRENT_JOBS,
+    activeJobs: activeDownloadJobs,
+    queuedJobs: downloadWaitQueue.length,
+  };
+}
+
+export async function runWithDownloadSlot(taskFn, { onQueuePosition } = {}) {
+  if (activeDownloadJobs >= MAX_CONCURRENT_JOBS) {
+    await new Promise((resolve) => {
+      downloadWaitQueue.push({ resolve, onQueuePosition });
+      notifyWaitQueuePositions();
+    });
+  }
+
+  activeDownloadJobs += 1;
+  try {
+    return await taskFn();
+  } finally {
+    activeDownloadJobs = Math.max(0, activeDownloadJobs - 1);
+    const next = downloadWaitQueue.shift();
+    if (next) {
+      notifyWaitQueuePositions();
+      next.resolve();
+    }
+  }
+}
 
 function runCommandProbe(cmd, args, timeoutMs = 6000) {
   return new Promise((resolve) => {
@@ -1028,36 +1077,49 @@ export async function downloadAudioFromUrl({ id, url, onProgress }) {
   const { url: safeUrl, parsed } = validation;
   const sourceType = detectSourceType(safeUrl);
 
-  if (isLikelyDirectAudioUrl(parsed)) {
-    return downloadDirectAudio({ id, url: safeUrl, onProgress });
-  }
+  return runWithDownloadSlot(
+    async () => {
+      if (isLikelyDirectAudioUrl(parsed)) {
+        return downloadDirectAudio({ id, url: safeUrl, onProgress });
+      }
 
-  if (sourceType === 'tiktok') {
-    try {
-      return await downloadTikTokWithTikWm({ id, url: safeUrl, onProgress });
-    } catch (err) {
-      console.warn(`[downloader] TikWM failed (${err?.message || err}), falling back to yt-dlp`);
-      await cleanupPrefixFiles(id);
-      onProgress?.({
-        status: 'fetching',
-        progress: 10,
-        stage: 'Switching to yt-dlp extractor...',
-      });
+      if (sourceType === 'tiktok') {
+        try {
+          return await downloadTikTokWithTikWm({ id, url: safeUrl, onProgress });
+        } catch (err) {
+          console.warn(`[downloader] TikWM failed (${err?.message || err}), falling back to yt-dlp`);
+          await cleanupPrefixFiles(id);
+          onProgress?.({
+            status: 'fetching',
+            progress: 10,
+            stage: 'Switching to yt-dlp extractor...',
+          });
+          return downloadWithYtDlp({ id, url: safeUrl, onProgress });
+        }
+      }
+
+      if (sourceType === 'direct') {
+        const probe = await probeRemoteAudioContentType(safeUrl);
+        if (
+          probe.ok &&
+          probe.contentType.startsWith('audio/') &&
+          !probe.contentType.includes('mpegurl') &&
+          !probe.contentType.includes('scpls')
+        ) {
+          return downloadDirectAudio({ id, url: safeUrl, onProgress });
+        }
+      }
+
       return downloadWithYtDlp({ id, url: safeUrl, onProgress });
-    }
-  }
-
-  if (sourceType === 'direct') {
-    const probe = await probeRemoteAudioContentType(safeUrl);
-    if (
-      probe.ok &&
-      probe.contentType.startsWith('audio/') &&
-      !probe.contentType.includes('mpegurl') &&
-      !probe.contentType.includes('scpls')
-    ) {
-      return downloadDirectAudio({ id, url: safeUrl, onProgress });
-    }
-  }
-
-  return downloadWithYtDlp({ id, url: safeUrl, onProgress });
+    },
+    {
+      onQueuePosition: (position) => {
+        onProgress?.({
+          status: 'queued',
+          progress: 0,
+          stage: `Queued (#${position} in line)...`,
+        });
+      },
+    },
+  );
 }

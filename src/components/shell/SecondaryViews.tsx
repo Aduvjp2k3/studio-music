@@ -26,6 +26,7 @@ import {
   Trash2,
   Upload,
   Volume2,
+  VolumeX,
   Zap,
 } from 'lucide-react';
 import { useStudio } from '../../context/StudioContext';
@@ -124,7 +125,7 @@ const VaultView: React.FC = () => {
   const sortedTracks = useMemo(() => {
     const copy = [...filteredTracks];
     if (sortBy === 'title') return copy.sort((a, b) => a.title.localeCompare(b.title));
-    if (sortBy === 'bpm') return copy.sort((a, b) => b.bpm - a.bpm);
+    if (sortBy === 'bpm') return copy.sort((a, b) => (b.bpm ?? 0) - (a.bpm ?? 0));
     if (sortBy === 'duration') return copy.sort((a, b) => b.duration - a.duration);
     return copy;
   }, [filteredTracks, sortBy]);
@@ -317,6 +318,8 @@ const VaultView: React.FC = () => {
                   <img
                     src={track.coverUrl}
                     alt={track.title}
+                    loading="lazy"
+                    decoding="async"
                     className="h-full w-full object-cover transition duration-300 group-hover:scale-105"
                   />
                   <span
@@ -374,7 +377,9 @@ const VaultView: React.FC = () => {
                   <div className="text-xs font-semibold text-[#111112] tabular-nums">
                     {formatTime(track.duration)}
                   </div>
-                  <div className="text-[11px] text-[#8E8E96] tabular-nums">{track.bpm} BPM</div>
+                  <div className="text-[11px] text-[#8E8E96] tabular-nums">
+                    {track.bpm && track.bpm > 0 ? `${track.bpm} BPM` : '-- BPM'}
+                  </div>
                 </div>
 
                 {/* Actions */}
@@ -832,11 +837,13 @@ const FxMasteringView: React.FC = () => {
   const {
     currentTrack,
     isPlaying,
-    currentTime,
-    duration,
     togglePlay,
     playPrev,
     playNext,
+    volume,
+    setVolume,
+    muted,
+    toggleMute,
     loopA,
     loopB,
     clearLoop,
@@ -1050,6 +1057,8 @@ const FxMasteringView: React.FC = () => {
               <img
                 src={currentTrack.coverUrl}
                 alt={currentTrack.title}
+                loading="lazy"
+                decoding="async"
                 className="h-12 w-12 rounded-2xl object-cover ring-1 ring-white/15"
               />
               <div>
@@ -1062,8 +1071,10 @@ const FxMasteringView: React.FC = () => {
                   </span>
                 </div>
                 <div className="text-xs text-white/55 tabular-nums">
-                  {currentTrack.artist} · {formatTime(currentTime)} / {formatTime(duration)} ·{' '}
-                  {Math.round(currentTrack.bpm * dsp.speed)} BPM
+                  {currentTrack.artist} · {formatTime(currentTrack.duration)} ·{' '}
+                  {currentTrack.bpm && currentTrack.bpm > 0
+                    ? `${Math.round(currentTrack.bpm * dsp.speed)} BPM`
+                    : '-- BPM'}
                 </div>
               </div>
             </div>
@@ -1174,6 +1185,51 @@ const FxMasteringView: React.FC = () => {
             />
             <span>{t('fx.crackle')}</span>
           </button>
+        </div>
+
+        {/* Master Volume Control Strip (accessible on both mobile & desktop FX console) */}
+        <div className="mt-4 rounded-2xl border border-white/[0.08] bg-white/[0.045] p-3.5">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5">
+              <button
+                type="button"
+                onClick={toggleMute}
+                aria-label={muted || volume === 0 ? 'Unmute audio' : 'Mute audio'}
+                className={`flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full transition ${
+                  muted || volume === 0
+                    ? 'bg-white/10 text-white/55 hover:bg-white/15 hover:text-white'
+                    : 'bg-[#FF5D0A]/20 text-[#FF7A33] hover:bg-[#FF5D0A]/30'
+                }`}
+              >
+                {muted || volume === 0 ? (
+                  <VolumeX className="h-4 w-4" />
+                ) : (
+                  <Volume2 className="h-4 w-4" />
+                )}
+              </button>
+              <div>
+                <div className="text-[11px] font-bold tracking-wider text-white/90 uppercase">
+                  {t('fx.masterVolume')}
+                </div>
+                <div className="text-[10.5px] text-white/45">
+                  {muted || volume === 0 ? 'Muted' : 'Main Output Gain · 0–100%'}
+                </div>
+              </div>
+            </div>
+            <span className="rounded-lg bg-black/50 px-2.5 py-1 font-mono text-xs font-semibold text-[#FF7A33] tabular-nums">
+              {muted ? '0%' : `${Math.round(volume * 100)}%`}
+            </span>
+          </div>
+          <input
+            type="range"
+            min={0}
+            max={1}
+            step={0.01}
+            value={muted ? 0 : volume}
+            onChange={(e) => setVolume(Number(e.target.value))}
+            aria-label={t('fx.masterVolume')}
+            className="studio-range mt-3 w-full"
+          />
         </div>
 
         {/* 7 Precision DSP Channel Strips (incl. 100%–300% Volume Boost with Anti-Clip Limiter) */}
@@ -1329,6 +1385,7 @@ const SettingsView: React.FC = () => {
     description: string;
     checked: boolean;
     onChange: () => void;
+    desktopOnly?: boolean;
   }[] = [
     {
       label: t('settings.ambientGlow'),
@@ -1353,6 +1410,7 @@ const SettingsView: React.FC = () => {
       description: t('nav.expandRail'),
       checked: settings.navExpanded,
       onChange: () => updateSettings({ navExpanded: !settings.navExpanded }),
+      desktopOnly: true,
     },
   ];
 
@@ -1478,7 +1536,10 @@ const SettingsView: React.FC = () => {
 
             <div className="mt-2 divide-y divide-black/[0.05]">
               {toggles.map((item) => (
-                <div key={item.label} className="flex items-center justify-between gap-4 py-4">
+                <div
+                  key={item.label}
+                  className={`${item.desktopOnly ? 'hidden lg:flex' : 'flex'} items-center justify-between gap-4 py-4`}
+                >
                   <div>
                     <div className="text-[13.5px] font-semibold text-[#111112]">{item.label}</div>
                     <div className="mt-0.5 text-[11.5px] text-[#76767E]">{item.description}</div>
@@ -1557,19 +1618,17 @@ const SettingsView: React.FC = () => {
                 </span>
               </button>
 
-              <a
-                href={updateInfo.apkUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className={`inline-flex h-10 items-center gap-1.5 rounded-full px-4 text-xs font-semibold text-white transition ${
-                  updateInfo.hasUpdate
-                    ? 'bg-[#FF5D0A] shadow-[0_8px_18px_rgba(255,93,10,0.3)] hover:bg-[#E84900]'
-                    : 'bg-[#0E0E0F] hover:bg-[#FF5D0A]'
-                }`}
-              >
-                <Download className="h-3.5 w-3.5" />
-                <span>{t('settings.downloadUpdateApk')}</span>
-              </a>
+              {updateInfo.hasUpdate && (
+                <a
+                  href={updateInfo.apkUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex h-10 items-center gap-1.5 rounded-full bg-[#FF5D0A] px-4 text-xs font-semibold text-white shadow-[0_8px_18px_rgba(255,93,10,0.3)] transition hover:bg-[#E84900]"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  <span>{t('settings.downloadUpdateApk')}</span>
+                </a>
+              )}
             </div>
           </div>
         </div>

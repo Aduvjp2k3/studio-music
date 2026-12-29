@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   AlertCircle,
@@ -55,9 +55,59 @@ export const ClipboardDownloaderCard: React.FC = () => {
   const [submitting, setSubmitting] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [dragActive, setDragActive] = useState(false);
+  const [windowDragActive, setWindowDragActive] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const dragDepthRef = useRef(0);
+  const windowDragDepthRef = useRef(0);
+
+  // Desktop window-level drag-and-drop overlay when dragging audio files over the app
+  useEffect(() => {
+    const hasFiles = (e: DragEvent) =>
+      Array.from(e.dataTransfer?.types ?? []).includes('Files');
+
+    const onWindowDragEnter = (e: DragEvent) => {
+      if (!hasFiles(e)) return;
+      e.preventDefault();
+      windowDragDepthRef.current += 1;
+      setWindowDragActive(true);
+    };
+
+    const onWindowDragOver = (e: DragEvent) => {
+      if (!hasFiles(e)) return;
+      e.preventDefault();
+    };
+
+    const onWindowDragLeave = (e: DragEvent) => {
+      if (!hasFiles(e)) return;
+      e.preventDefault();
+      windowDragDepthRef.current = Math.max(0, windowDragDepthRef.current - 1);
+      if (windowDragDepthRef.current === 0) {
+        setWindowDragActive(false);
+      }
+    };
+
+    const onWindowDrop = (e: DragEvent) => {
+      if (!hasFiles(e)) return;
+      e.preventDefault();
+      windowDragDepthRef.current = 0;
+      setWindowDragActive(false);
+      if (e.dataTransfer?.files && e.dataTransfer.files.length > 0) {
+        void handleFilesSelected(e.dataTransfer.files);
+      }
+    };
+
+    window.addEventListener('dragenter', onWindowDragEnter);
+    window.addEventListener('dragover', onWindowDragOver);
+    window.addEventListener('dragleave', onWindowDragLeave);
+    window.addEventListener('drop', onWindowDrop);
+    return () => {
+      window.removeEventListener('dragenter', onWindowDragEnter);
+      window.removeEventListener('dragover', onWindowDragOver);
+      window.removeEventListener('dragleave', onWindowDragLeave);
+      window.removeEventListener('drop', onWindowDrop);
+    };
+  }, []);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -165,16 +215,42 @@ export const ClipboardDownloaderCard: React.FC = () => {
   const offlineMode = !backendHealth.checking && !backendHealth.ok;
 
   return (
-    <section
-      aria-label="Clipboard to MP3 downloader"
-      className={`flex shrink-0 flex-col gap-3 rounded-[26px] border p-3.5 transition-colors sm:p-4 ${
-        isBlack
-          ? 'border-white/[0.08] bg-[#111114] shadow-[0_8px_28px_rgba(0,0,0,0.45)]'
-          : 'border-black/[0.04] bg-white shadow-[0_2px_14px_rgba(17,17,18,0.035)]'
-      }`}
-    >
-      {/* Header Row */}
-      <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5">
+    <>
+      {/* Desktop-only full-window drag-and-drop overlay (appears only while dragging files) */}
+      <AnimatePresence>
+        {windowDragActive && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.14 }}
+            className="pointer-events-none fixed inset-0 z-[75] hidden items-center justify-center bg-[#09090B]/75 p-8 backdrop-blur-md lg:flex"
+          >
+            <div className="flex w-full max-w-[460px] flex-col items-center justify-center rounded-[30px] border-2 border-dashed border-[#FF5D0A] bg-[#111115]/95 px-8 py-10 text-center shadow-[0_24px_64px_rgba(0,0,0,0.6)]">
+              <span className="flex h-14 w-14 items-center justify-center rounded-2xl bg-[#FF5D0A]/20 text-[#FF5D0A] ring-1 ring-[#FF5D0A]/40">
+                <UploadCloud className="h-7 w-7" strokeWidth={2} />
+              </span>
+              <p className="mt-4 font-display text-[19px] font-bold tracking-[-0.02em] text-white">
+                {t('downloader.dropOverlayTitle')}
+              </p>
+              <p className="mt-1.5 text-[12.5px] font-medium text-white/60">
+                {t('downloader.dropOverlaySub')}
+              </p>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      <section
+        aria-label="Clipboard to MP3 downloader"
+        className={`flex shrink-0 flex-col gap-3 rounded-[26px] border p-3.5 transition-colors sm:p-4 lg:gap-2.5 lg:rounded-[22px] lg:p-2.5 ${
+          isBlack
+            ? 'border-white/[0.08] bg-[#111114] shadow-[0_8px_28px_rgba(0,0,0,0.45)]'
+            : 'border-black/[0.04] bg-white shadow-[0_2px_14px_rgba(17,17,18,0.035)]'
+        }`}
+      >
+        {/* Header Row (mobile/tablet only; desktop uses compact single-row URL bar) */}
+        <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5 lg:hidden">
         <div className="flex shrink-0 items-center gap-2">
           <span
             className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-xl ${
@@ -257,11 +333,12 @@ export const ClipboardDownloaderCard: React.FC = () => {
           )}
         </div>
 
+        {/* Mobile/Tablet Paste + Get MP3 buttons */}
         <button
           type="button"
           onClick={() => void pasteFromClipboard()}
           title={t('downloader.paste')}
-          className="flex h-[42px] flex-1 shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-[#FF5D0A] px-3 text-[12px] font-semibold text-white shadow-[0_4px_12px_rgba(255,93,10,0.4)] transition hover:bg-[#FF6C1F] active:scale-[0.98] sm:h-[32px] sm:flex-none sm:px-2.5 sm:text-[11.5px]"
+          className="flex h-[42px] flex-1 shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-[#FF5D0A] px-3 text-[12px] font-semibold text-white shadow-[0_4px_12px_rgba(255,93,10,0.4)] transition hover:bg-[#FF6C1F] active:scale-[0.98] sm:h-[32px] sm:flex-none sm:px-2.5 sm:text-[11.5px] lg:hidden"
         >
           <ClipboardPaste className="h-3.5 w-3.5" strokeWidth={2.1} />
           <span>{t('downloader.paste')}</span>
@@ -270,7 +347,7 @@ export const ClipboardDownloaderCard: React.FC = () => {
         <button
           type="submit"
           disabled={!urlInput.trim() || submitting}
-          className="flex h-[42px] flex-1 shrink-0 cursor-pointer items-center justify-center gap-1 rounded-xl border border-white/12 bg-white/10 px-3 text-[12px] font-semibold text-white transition hover:bg-white/18 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-40 sm:h-[32px] sm:flex-none sm:px-2.5 sm:text-[11.5px]"
+          className="flex h-[42px] flex-1 shrink-0 cursor-pointer items-center justify-center gap-1 rounded-xl border border-white/12 bg-white/10 px-3 text-[12px] font-semibold text-white transition hover:bg-white/18 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-40 sm:h-[32px] sm:flex-none sm:px-2.5 sm:text-[11.5px] lg:hidden"
         >
           {submitting ? (
             <Loader2 className="h-3.5 w-3.5 animate-spin text-[#FF5D0A]" />
@@ -279,9 +356,54 @@ export const ClipboardDownloaderCard: React.FC = () => {
           )}
           <span>{t('downloader.getMp3')}</span>
         </button>
+
+        {/* Desktop compact controls: subtle Ctrl+V hint + upload button + vibrant orange Get MP3 */}
+        <span
+          title={t('downloader.ctrlVBadge')}
+          className="hidden shrink-0 items-center rounded-lg border border-white/10 bg-white/[0.06] px-2 py-1 text-[10px] font-medium whitespace-nowrap text-white/50 xl:inline-flex"
+        >
+          {t('downloader.ctrlVBadge')}
+        </span>
+
+        <button
+          type="button"
+          onClick={() => fileInputRef.current?.click()}
+          title={t('vault.uploadMp3')}
+          aria-label={t('vault.uploadMp3')}
+          className="hidden h-[32px] w-[32px] shrink-0 cursor-pointer items-center justify-center rounded-xl border border-white/10 bg-white/[0.08] text-white/80 transition hover:bg-white/16 hover:text-white active:scale-[0.97] lg:flex"
+        >
+          {uploading ? (
+            <Loader2 className="h-3.5 w-3.5 animate-spin text-[#FF5D0A]" />
+          ) : (
+            <UploadCloud className="h-3.5 w-3.5" strokeWidth={2} />
+          )}
+        </button>
+
+        <button
+          type="submit"
+          disabled={!urlInput.trim() || submitting}
+          className="hidden h-[32px] shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-[#FF5D0A] px-3 text-[11.5px] font-semibold text-white shadow-[0_4px_12px_rgba(255,93,10,0.4)] transition hover:bg-[#FF6C1F] active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-45 lg:flex"
+        >
+          {submitting ? (
+            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+          ) : (
+            <ArrowDownToLine className="h-3.5 w-3.5" strokeWidth={2.1} />
+          )}
+          <span>{t('downloader.getMp3')}</span>
+        </button>
       </form>
 
-      {/* Compact Local Drag & Drop Strip (prominent browse button in Browser Vault mode) */}
+      {/* Hidden file input (shared across mobile drop strip & desktop upload button) */}
+      <input
+        ref={fileInputRef}
+        type="file"
+        multiple
+        accept="audio/*,.mp3,.wav,.m4a,.ogg,.flac,.aac,.webm"
+        onChange={(e) => void handleFilesSelected(e.target.files)}
+        className="hidden"
+      />
+
+      {/* Compact Local Drag & Drop Strip (mobile/tablet only; desktop uses window drag overlay + upload icon) */}
       <div
         role="button"
         tabIndex={0}
@@ -297,7 +419,7 @@ export const ClipboardDownloaderCard: React.FC = () => {
         onDragLeave={handleDragLeave}
         onDrop={handleDrop}
         aria-label="Drop MP3 or WAV audio files here or click to browse"
-        className={`flex min-h-[44px] cursor-pointer items-center justify-between gap-2.5 rounded-[16px] border border-dashed px-3 py-2 transition-all duration-150 ${
+        className={`flex min-h-[44px] cursor-pointer items-center justify-between gap-2.5 rounded-[16px] border border-dashed px-3 py-2 transition-all duration-150 lg:hidden ${
           dragActive
             ? isBlack
               ? 'scale-[1.005] border-[#FF5D0A] bg-[#FF5D0A]/15 ring-2 ring-[#FF5D0A]/25'
@@ -311,14 +433,6 @@ export const ClipboardDownloaderCard: React.FC = () => {
                 : 'border-black/[0.11] bg-[#F8F8FA] hover:border-[#FF5D0A]/45 hover:bg-[#FFF8F4]'
         }`}
       >
-        <input
-          ref={fileInputRef}
-          type="file"
-          multiple
-          accept="audio/*,.mp3,.wav,.m4a,.ogg,.flac,.aac,.webm"
-          onChange={(e) => void handleFilesSelected(e.target.files)}
-          className="hidden"
-        />
 
         <div className="flex min-w-0 items-center gap-2.5">
           <span
@@ -336,7 +450,7 @@ export const ClipboardDownloaderCard: React.FC = () => {
               <UploadCloud className="h-3.5 w-3.5" strokeWidth={2} />
             )}
           </span>
-          <p className={`truncate text-[12px] ${isBlack ? 'text-white/65' : 'text-[#3F3F46]'}`}>
+          <p className={`truncate text-[12.5px] font-medium ${isBlack ? 'text-white/85' : 'text-[#18181B]'}`}>
             {dragActive ? (
               <span className="font-semibold text-[#FF5D0A]">
                 {language === 'vi' ? 'Thả để thêm vào Kho nhạc' : 'Release to import into Vault'}
@@ -346,7 +460,7 @@ export const ClipboardDownloaderCard: React.FC = () => {
                 {language === 'vi' ? 'Đang tải tệp âm thanh…' : 'Uploading local audio…'}
               </span>
             ) : (
-              <span>{t('downloader.dropHint')}</span>
+              <span>{t('downloader.chooseFromDevice')}</span>
             )}
           </p>
         </div>
@@ -364,10 +478,10 @@ export const ClipboardDownloaderCard: React.FC = () => {
         </span>
       </div>
 
-      {/* Browser Vault guidance when the companion server isn't connected */}
+      {/* Browser Vault guidance (mobile/tablet only; desktop header shows live status pill) */}
       {offlineMode && (
         <p
-          className={`-mt-1 rounded-[14px] px-3 py-2 text-[11px] leading-relaxed ${
+          className={`-mt-1 rounded-[14px] px-3 py-2 text-[11px] leading-relaxed lg:hidden ${
             isBlack
               ? 'border border-amber-400/20 bg-[#191611] text-amber-200/80'
               : 'bg-[#FFF8EE] text-[#8A5A14]'
@@ -426,8 +540,13 @@ export const ClipboardDownloaderCard: React.FC = () => {
                       <img
                         src={coverThumb}
                         alt={job.title || 'Track artwork'}
+                        loading="lazy"
+                        decoding="async"
                         onError={(e) => {
-                          e.currentTarget.src = './assets/artwork-cover.png';
+                          if (!e.currentTarget.dataset.fallbackApplied) {
+                            e.currentTarget.dataset.fallbackApplied = '1';
+                            e.currentTarget.src = './assets/artwork-cover.webp';
+                          }
                         }}
                         className="h-8 w-8 shrink-0 rounded-lg object-cover ring-1 ring-black/[0.08]"
                       />
@@ -560,6 +679,7 @@ export const ClipboardDownloaderCard: React.FC = () => {
           </motion.div>
         )}
       </AnimatePresence>
-    </section>
+      </section>
+    </>
   );
 };

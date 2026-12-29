@@ -32,7 +32,7 @@ export interface StudioTrack {
   artist: string;
   album?: string;
   genre: string;
-  bpm: number;
+  bpm: number | null;
   duration: number;
   coverUrl: string;
   audioUrl?: string;
@@ -66,6 +66,7 @@ export interface BackendTrackPayload {
   mimeType?: string;
   sizeBytes?: number;
   duration?: number;
+  bpm?: number | null;
   coverUrl?: string | null;
   audioUrl: string;
   downloadUrl: string;

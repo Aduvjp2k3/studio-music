@@ -1,15 +1,21 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { Suspense, useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { Download, Heart, Pause, Play, Trash2, X } from 'lucide-react';
 import { useStudio } from './context/StudioContext';
 import { TopScheduleBar } from './components/shell/TopScheduleBar';
 import { LeftNavRail } from './components/shell/LeftNavRail';
 import { StudioHeader } from './components/shell/StudioHeader';
-import { SecondaryViews } from './components/shell/SecondaryViews';
 import { StudioPlayerDeck } from './components/player/StudioPlayerDeck';
-import { CinemaStageModal } from './components/player/CinemaStageModal';
 import { ClipboardDownloaderCard } from './components/workspace/ClipboardDownloaderCard';
 import { TrackVaultSection } from './components/workspace/TrackVaultSection';
+
+const SecondaryViews = React.lazy(() =>
+  import('./components/shell/SecondaryViews').then((m) => ({ default: m.SecondaryViews })),
+);
+
+const CinemaStageModal = React.lazy(() =>
+  import('./components/player/CinemaStageModal').then((m) => ({ default: m.CinemaStageModal })),
+);
 
 export default function App() {
   const {
@@ -18,6 +24,7 @@ export default function App() {
     tracks,
     currentTrack,
     isPlaying,
+    stageModeOpen,
     selectTrack,
     togglePlay,
     toggleFavorite,
@@ -86,39 +93,79 @@ export default function App() {
         isDeck ? 'lg:h-screen lg:overflow-hidden' : ''
       } ${settings.ambientGlow ? 'studio-canvas' : 'studio-canvas-muted'}`}
     >
-      {/* Responsive Studio Frame: safe top inset below iOS Dynamic Island & Android status bar, exact 1440×900 desktop fit */}
+      {/* Responsive Studio Frame: safe top inset below iOS Dynamic Island & Android status bar, generous bottom clearance for mobile Bottom Nav, exact 1440×900 & 1920×1080 desktop fit */}
       <div
-        className={`pt-safe-top mx-auto flex min-h-[100dvh] max-w-[1520px] flex-col px-3 pb-24 sm:px-5 lg:px-7 lg:pt-3 lg:pb-3.5 ${
+        className={`pt-safe-top mx-auto flex min-h-[100dvh] max-w-[1520px] flex-col px-3 pb-[calc(7rem+env(safe-area-inset-bottom,0px))] sm:px-5 lg:px-7 lg:pt-2.5 lg:pb-4 ${
           isDeck ? 'lg:h-full' : ''
         }`}
       >
-        {/* Top Row: STUDIO emblem, Black Live Deck Capsule + Orange Track Queue, Bell & Avatar */}
+        {/* Top Row: Unified Desktop Header (lg+) / Mobile Dynamic Island (<lg) */}
         <TopScheduleBar />
 
         {/* Main Workspace Body: Left Circular Nav Rail (lg+) / Bottom Dock (<lg) + Studio Content */}
-        <div className="mt-3 flex min-h-0 flex-1 gap-4 lg:gap-5">
+        <div className="mt-3 flex min-h-0 flex-1 gap-4 lg:mt-3 lg:gap-5">
           <LeftNavRail />
 
           <main className="flex min-h-0 min-w-0 flex-1 flex-col">
-            {/* STUDIO Wordmark + Paste MP3 Dropdown + Live Vault/Downloads/BPM KPIs */}
+            {/* Mobile/Tablet Header (hidden on lg+ where TopScheduleBar is the unified header) */}
             <StudioHeader />
 
-            {/* Lower Content Area: Asymmetric Bento Studio Deck OR Secondary Views */}
-            <div className="mt-3.5 flex min-h-0 flex-1 flex-col">
+            {/* Lower Content Area: Dedicated 5-Tab Mobile Views (<lg) | Asymmetric Bento Desktop Studio (lg+) */}
+            <div className="mt-2.5 flex min-h-0 flex-1 flex-col lg:mt-0">
               {isDeck ? (
                 <section
                   aria-label="YOUR MUSIC Personal Deck"
                   className="grid min-h-0 flex-1 grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1.58fr)_minmax(360px,1fr)]"
                 >
-                  {/* Left Hero (~61.5% on lg+): Hardware Turntable & Spatial Sound Console */}
+                  {/* Left Hero (100% on <lg Deck tab, ~61.5% on lg+): Hardware Turntable & Spatial Sound Console */}
                   <div className="flex min-h-0 min-w-0 flex-col">
                     <StudioPlayerDeck />
                   </div>
 
-                  {/* Right Column (1-col <md, 2-col md tablet, vertical stack lg+ desktop) */}
-                  <div className="grid min-h-0 min-w-0 grid-cols-1 gap-3.5 md:grid-cols-2 lg:flex lg:flex-col">
+                  {/* Right Column (Desktop lg+ ONLY — Vault & Downloader have dedicated mobile tabs on <lg) */}
+                  <div className="hidden min-h-0 min-w-0 gap-3.5 lg:flex lg:flex-col">
                     <ClipboardDownloaderCard />
                     <TrackVaultSection />
+                  </div>
+                </section>
+              ) : activeTab === 'vault' ? (
+                <section
+                  aria-label="vault studio view"
+                  className="flex min-h-0 min-w-0 flex-1 flex-col"
+                >
+                  <div className="flex min-h-0 flex-1 flex-col lg:hidden">
+                    <TrackVaultSection />
+                  </div>
+                  <div className="hidden min-h-0 flex-1 flex-col lg:flex">
+                    <Suspense
+                      fallback={
+                        <div className="flex flex-1 items-center justify-center rounded-[26px] border border-black/5 bg-white/60 p-8 text-xs font-medium text-neutral-500 backdrop-blur-sm">
+                          Loading view...
+                        </div>
+                      }
+                    >
+                      <SecondaryViews />
+                    </Suspense>
+                  </div>
+                </section>
+              ) : activeTab === 'downloader' ? (
+                <section
+                  aria-label="downloader studio view"
+                  className="flex min-h-0 min-w-0 flex-1 flex-col"
+                >
+                  <div className="flex min-h-0 flex-1 flex-col lg:hidden">
+                    <ClipboardDownloaderCard />
+                  </div>
+                  <div className="hidden min-h-0 flex-1 flex-col lg:flex">
+                    <Suspense
+                      fallback={
+                        <div className="flex flex-1 items-center justify-center rounded-[26px] border border-black/5 bg-white/60 p-8 text-xs font-medium text-neutral-500 backdrop-blur-sm">
+                          Loading view...
+                        </div>
+                      }
+                    >
+                      <SecondaryViews />
+                    </Suspense>
                   </div>
                 </section>
               ) : (
@@ -126,7 +173,15 @@ export default function App() {
                   aria-label={`${activeTab} studio view`}
                   className="flex min-h-0 min-w-0 flex-1 flex-col"
                 >
-                  <SecondaryViews />
+                  <Suspense
+                    fallback={
+                      <div className="flex flex-1 items-center justify-center rounded-[26px] border border-black/5 bg-white/60 p-8 text-xs font-medium text-neutral-500 backdrop-blur-sm">
+                        Loading view...
+                      </div>
+                    }
+                  >
+                    <SecondaryViews />
+                  </Suspense>
                 </section>
               )}
             </div>
@@ -134,8 +189,12 @@ export default function App() {
         </div>
       </div>
 
-      {/* Fullscreen Audio-Reactive Cinema Stage Modal */}
-      <CinemaStageModal />
+      {/* Fullscreen Audio-Reactive Cinema Stage Modal (lazy-loaded only when opened) */}
+      {stageModeOpen && (
+        <Suspense fallback={null}>
+          <CinemaStageModal />
+        </Suspense>
+      )}
 
       {/* Global STUDIO Track Action Menu: Bottom Action Sheet (< sm) | Cursor-Anchored Context Menu (sm+) */}
       <AnimatePresence>
@@ -169,6 +228,8 @@ export default function App() {
                 <img
                   src={menuTrack.coverUrl}
                   alt={menuTrack.title}
+                  loading="lazy"
+                  decoding="async"
                   className="h-11 w-11 shrink-0 rounded-xl object-cover ring-1 ring-white/15"
                 />
                 <div className="min-w-0 flex-1">
@@ -284,6 +345,8 @@ export default function App() {
               <img
                 src={menuTrack.coverUrl}
                 alt={menuTrack.title}
+                loading="lazy"
+                decoding="async"
                 className="h-8 w-8 shrink-0 rounded-lg object-cover ring-1 ring-white/10"
               />
               <div className="min-w-0 flex-1">

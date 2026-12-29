@@ -56,6 +56,7 @@ export const TRANSLATIONS = {
     'header.kpiMp3Ready': 'MP3 ready',
     'header.kpiBrowserVault': 'Browser Vault',
     'header.kpiBpm': 'BPM',
+    'header.prefs': 'Preferences',
 
     // Turntable Deck & Visualizers
     'deck.onAir': 'ON AIR',
@@ -74,6 +75,7 @@ export const TRANSLATIONS = {
     'deck.uploadFiles': 'Upload Files',
     'deck.pasteLink': 'Paste Link',
     'deck.scratchHint': 'Drag platter to scratch',
+    'deck.swipeScratch': 'Swipe platter to scratch',
     'deck.emptyDeck': 'EMPTY DECK',
     'deck.clearLoop': 'Clear',
     'deck.setLoopA': 'Set Loop A',
@@ -101,6 +103,8 @@ export const TRANSLATIONS = {
     'fx.volumeBoost': 'VOLUME BOOST',
     'fx.antiClipLimiter': 'Anti-Clip Limiter',
     'fx.resetAll': 'Reset FX',
+    'fx.resetFx': 'Reset FX',
+    'fx.masterVolume': 'Master Volume',
     'fx.noTrackLoaded': 'No Track Loaded',
 
     // Clipboard Downloader
@@ -115,6 +119,9 @@ export const TRANSLATIONS = {
     'downloader.paste': 'Paste',
     'downloader.getMp3': 'Get MP3',
     'downloader.dropHint': 'Drop .mp3 / .wav files here or browse',
+    'downloader.chooseFromDevice': 'Choose audio files from device',
+    'downloader.dropOverlayTitle': 'Drop audio files to import',
+    'downloader.dropOverlaySub': 'MP3, WAV, M4A, FLAC, OGG',
     'downloader.pickFiles': 'Pick files',
     'downloader.browserModeHint': 'Browser Vault mode — upload local MP3/WAV or paste direct .mp3 links.',
     'downloader.spin': 'Spin',
@@ -143,6 +150,10 @@ export const TRANSLATIONS = {
     'vault.filterMp3s': 'MP3s',
     'vault.filterFavorites': 'Favorites',
     'vault.searchPlaceholder': 'Search tracks, artists...',
+    'vault.searchShortcut': 'Search title, artist, source...',
+    'vault.confirmDeleteTitle': 'Remove track?',
+    'vault.confirmDeleteAction': 'Remove',
+    'vault.cancel': 'Cancel',
     'vault.emptyTitle': 'Your Vault is ready',
     'vault.emptySubtitle': 'Scan MP3s on your device, upload audio files, or paste a music link.',
     'vault.uploadMp3': 'Upload MP3',
@@ -260,6 +271,7 @@ export const TRANSLATIONS = {
     'header.kpiMp3Ready': 'Sẵn sàng',
     'header.kpiBrowserVault': 'Kho trình duyệt',
     'header.kpiBpm': 'BPM',
+    'header.prefs': 'Cài đặt',
 
     // Turntable Deck & Visualizers
     'deck.onAir': 'ĐANG PHÁT',
@@ -278,6 +290,7 @@ export const TRANSLATIONS = {
     'deck.uploadFiles': 'Tải tệp lên',
     'deck.pasteLink': 'Dán link',
     'deck.scratchHint': 'Kéo đĩa để tua scratch',
+    'deck.swipeScratch': 'Vuốt đĩa để scratch',
     'deck.emptyDeck': 'BÀN ĐĨA TRỐNG',
     'deck.clearLoop': 'Xóa lặp',
     'deck.setLoopA': 'Đặt điểm A',
@@ -305,6 +318,8 @@ export const TRANSLATIONS = {
     'fx.volumeBoost': 'TĂNG ÂM LƯỢNG',
     'fx.antiClipLimiter': 'Chống vỡ tiếng',
     'fx.resetAll': 'Đặt lại FX',
+    'fx.resetFx': 'Đặt lại FX',
+    'fx.masterVolume': 'Âm lượng chính',
     'fx.noTrackLoaded': 'Chưa chọn bài hát',
 
     // Clipboard Downloader
@@ -319,6 +334,9 @@ export const TRANSLATIONS = {
     'downloader.paste': 'Dán',
     'downloader.getMp3': 'Tải MP3',
     'downloader.dropHint': 'Thả tệp .mp3 / .wav vào đây hoặc chọn tệp',
+    'downloader.chooseFromDevice': 'Chọn file nhạc từ máy',
+    'downloader.dropOverlayTitle': 'Thả tệp âm thanh để nhập',
+    'downloader.dropOverlaySub': 'MP3, WAV, M4A, FLAC, OGG',
     'downloader.pickFiles': 'Chọn tệp',
     'downloader.browserModeHint': 'Chế độ Kho trình duyệt — tải tệp MP3/WAV từ máy hoặc dán link .mp3 trực tiếp.',
     'downloader.spin': 'Phát',
@@ -347,6 +365,10 @@ export const TRANSLATIONS = {
     'vault.filterMp3s': 'MP3',
     'vault.filterFavorites': 'Yêu thích',
     'vault.searchPlaceholder': 'Tìm bài hát, nghệ sĩ...',
+    'vault.searchShortcut': 'Tìm tên bài, nghệ sĩ, nguồn...',
+    'vault.confirmDeleteTitle': 'Xóa bài hát?',
+    'vault.confirmDeleteAction': 'Xóa',
+    'vault.cancel': 'Hủy',
     'vault.emptyTitle': 'Kho nhạc đã sẵn sàng',
     'vault.emptySubtitle': 'Quét nhạc MP3 trên máy, tải tệp âm thanh lên hoặc dán link nhạc.',
     'vault.uploadMp3': 'Tải MP3 lên',

@@ -75,6 +75,7 @@ import {
   generateUniqueTrackCover,
 } from '../utils/id3Art';
 import { translate, type TranslationKey } from '../i18n/translations';
+import { PlaybackProgressProvider } from './PlaybackProgressContext';
 
 const SETTINGS_STORAGE_KEY = 'studio.settings.v1';
 const DEVICE_TRACKS_STORAGE_KEY = 'studio.deviceTracks.v1';
@@ -87,10 +88,18 @@ function isLocalWebHost(): boolean {
   return host === 'localhost' || host === '127.0.0.1' || host === '::1';
 }
 
+function normalizeStaticAssetCover(coverUrl?: string | null): string {
+  if (!coverUrl || !coverUrl.trim()) return DEFAULT_COVER_URL;
+  return coverUrl
+    .trim()
+    .replace(/^\/assets\//, './assets/')
+    .replace(/^(\.\/assets\/[^/?#]+)\.png$/i, '$1.webp');
+}
+
 function isGenericPlaceholderCover(coverUrl?: string | null): boolean {
   if (!coverUrl || !coverUrl.trim()) return true;
   const cleaned = coverUrl.trim();
-  return cleaned === DEFAULT_COVER_URL || cleaned.endsWith('/assets/artwork-cover.png');
+  return cleaned === DEFAULT_COVER_URL || /\/assets\/artwork-cover\.(png|webp)$/i.test(cleaned);
 }
 
 function loadStoredNativeDownloads(): StudioTrack[] {
@@ -104,7 +113,7 @@ function loadStoredNativeDownloads(): StudioTrack[] {
       .filter((t): t is StudioTrack => Boolean(t && typeof t.id === 'string'))
       .map((t) => ({
         ...t,
-        coverUrl: t.coverUrl ? t.coverUrl.replace(/^\/assets\//, './assets/') : DEFAULT_COVER_URL,
+        coverUrl: normalizeStaticAssetCover(t.coverUrl),
         peaks:
           Array.isArray(t.peaks) && t.peaks.length > 0
             ? t.peaks
@@ -141,7 +150,7 @@ function loadStoredDeviceTracks(): StudioTrack[] {
       .map((t) => ({
         ...t,
         sourceType: 'device' as const,
-        coverUrl: t.coverUrl ? t.coverUrl.replace(/^\/assets\//, './assets/') : DEFAULT_COVER_URL,
+        coverUrl: normalizeStaticAssetCover(t.coverUrl),
         // Drop any stale blob: URLs from a prior app launch so ContentResolver refreshes cleanly if needed
         audioUrl: t.audioUrl?.startsWith('blob:') ? undefined : t.audioUrl,
         downloadUrl: t.downloadUrl?.startsWith('blob:') ? undefined : t.downloadUrl,
@@ -319,10 +328,8 @@ export interface StudioContextValue {
   updateInfo: AppUpdateInfo;
   checkForUpdates: (notify?: boolean) => Promise<AppUpdateInfo>;
 
-  // Transport & Looping
+  // Transport & Looping (high-frequency currentTime/duration live in PlaybackProgressContext)
   isPlaying: boolean;
-  currentTime: number;
-  duration: number;
   volume: number;
   setVolume: (v: number) => void;
   muted: boolean;
@@ -357,6 +364,7 @@ export interface StudioContextValue {
   setVaultSearch: (q: string) => void;
   vaultFilter: VaultFilter;
   setVaultFilter: (f: VaultFilter) => void;
+  vaultSearchInputRef: React.RefObject<HTMLInputElement | null>;
 
   // Notifications, Settings & Toasts
   notifications: NotificationItem[];
@@ -461,7 +469,7 @@ function mapBackendTrack(raw: BackendTrackPayload, apiBase: string): StudioTrack
     title,
     artist,
     genre: genreMap[sourceType] ?? 'Imported',
-    bpm: 112 + ((raw.id.charCodeAt(0) || 0) % 24),
+    bpm: typeof raw.bpm === 'number' && raw.bpm > 0 ? raw.bpm : null,
     duration: typeof raw.duration === 'number' && raw.duration > 0 ? raw.duration : 185,
     coverUrl,
     audioUrl: resolveApiAssetUrl(raw.audioUrl, apiBase),
@@ -489,10 +497,10 @@ function hydrateStoredLocalTrack(rec: StoredLocalTrack): StudioTrack {
     title: rec.title,
     artist: rec.artist,
     genre: rec.genre,
-    bpm: rec.bpm,
+    bpm: typeof rec.bpm === 'number' && rec.bpm > 0 ? rec.bpm : null,
     duration: rec.duration,
     coverUrl: rec.coverUrl
-      ? rec.coverUrl.replace(/^\/assets\//, './assets/')
+      ? normalizeStaticAssetCover(rec.coverUrl)
       : generateUniqueTrackCover(rec.title, rec.artist),
     audioUrl,
     downloadUrl,
@@ -537,6 +545,7 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   });
   const [vaultSearch, setVaultSearch] = useState('');
   const [vaultFilter, setVaultFilter] = useState<VaultFilter>('All');
+  const vaultSearchInputRef = useRef<HTMLInputElement | null>(null);
   const [isScanningDevice, setIsScanningDevice] = useState(false);
   const [isUpdatingExtractor, setIsUpdatingExtractor] = useState(false);
 
@@ -571,10 +580,8 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     checkedAt: null,
   });
 
-  // Transport & Looping
+  // Transport & Looping (currentTime & duration isolated in PlaybackProgressContext)
   const [isPlaying, setIsPlaying] = useState(false);
-  const [currentTime, setCurrentTime] = useState(0);
-  const [duration, setDuration] = useState(0);
   const [volume, setVolumeState] = useState(0.85);
   const [muted, setMuted] = useState(false);
   const [shuffle, setShuffle] = useState(false);
@@ -600,10 +607,12 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const lastNativeMediaSyncRef = useRef<number>(0);
   const tracksRef = useRef<StudioTrack[]>(tracks);
   const currentTrackIdRef = useRef<string | null>(currentTrackId);
+  const currentTrackRef = useRef<StudioTrack | null>(null);
   const repeatModeRef = useRef<RepeatMode>(repeatMode);
   const shuffleRef = useRef<boolean>(shuffle);
   const settingsRef = useRef<StudioSettings>(settings);
   const backendHealthRef = useRef<BackendHealth>(backendHealth);
+  const dspSpeedRef = useRef<number>(dsp.speed);
 
   tracksRef.current = tracks;
   currentTrackIdRef.current = currentTrackId;
@@ -611,12 +620,14 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   shuffleRef.current = shuffle;
   settingsRef.current = settings;
   backendHealthRef.current = backendHealth;
+  dspSpeedRef.current = dsp.speed;
 
   const currentTrack = useMemo<StudioTrack | null>(() => {
     if (tracks.length === 0) return null;
     if (!currentTrackId) return tracks[0];
     return tracks.find((t) => t.id === currentTrackId) ?? tracks[0];
   }, [tracks, currentTrackId]);
+  currentTrackRef.current = currentTrack;
 
   const pushToast = useCallback((text: string, type: ToastMessage['type'] = 'info') => {
     const id = `toast-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
@@ -746,7 +757,6 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         }
         if (!currentTrackIdRef.current && merged.length > 0) {
           setCurrentTrackId(merged[0].id);
-          setDuration(merged[0].duration);
           audioEngine.loadTrack(merged[0], false);
         }
         return merged;
@@ -806,17 +816,59 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     };
   }, [trackContextMenu]);
 
-  // Subscribe to audioEngine playback state & hydrate any stored device track on mount
+  // Subscribe to audioEngine playback state (only flips isPlaying state; throttled position sync via refs)
   useEffect(() => {
     const initialTrack = tracksRef.current[0];
     if (initialTrack) {
-      setDuration(initialTrack.duration);
       audioEngine.loadTrack(initialTrack, false);
     }
     const unsubState = audioEngine.subscribe((snap) => {
-      setIsPlaying(snap.isPlaying);
-      setCurrentTime(snap.currentTime);
-      setDuration(snap.duration);
+      setIsPlaying((prev) => (prev === snap.isPlaying ? prev : snap.isPlaying));
+
+      const activeTrack = currentTrackRef.current;
+      if (!activeTrack) return;
+
+      const now = performance.now();
+      const playbackRate = Math.max(0.55, Math.min(1.45, dspSpeedRef.current));
+
+      if (
+        typeof navigator !== 'undefined' &&
+        'mediaSession' in navigator &&
+        typeof navigator.mediaSession.setPositionState === 'function' &&
+        Number.isFinite(snap.duration) &&
+        snap.duration > 0 &&
+        (!snap.isPlaying || now - lastMediaPosSyncRef.current >= 950)
+      ) {
+        lastMediaPosSyncRef.current = now;
+        try {
+          navigator.mediaSession.setPositionState({
+            duration: snap.duration,
+            playbackRate,
+            position: Math.max(0, Math.min(snap.duration, snap.currentTime)),
+          });
+        } catch {
+          // Ignore transient position state errors
+        }
+      }
+
+      if (!snap.isPlaying || now - lastNativeMediaSyncRef.current >= 1200) {
+        lastNativeMediaSyncRef.current = now;
+        void updateNativeMediaState({
+          title: activeTrack.title,
+          artist: activeTrack.artist,
+          album: activeTrack.album || 'YOUR MUSIC',
+          coverUrl: activeTrack.coverUrl,
+          durationSec: Math.max(
+            1,
+            Number.isFinite(snap.duration) && snap.duration > 0
+              ? snap.duration
+              : activeTrack.duration || 180,
+          ),
+          positionSec: Math.max(0, Number.isFinite(snap.currentTime) ? snap.currentTime : 0),
+          isPlaying: snap.isPlaying,
+          playbackRate,
+        });
+      }
     });
     return () => {
       unsubState();
@@ -884,8 +936,6 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       setCurrentTrackId(found.id);
       setLoopAState(null);
       setLoopBState(null);
-      setCurrentTime(0);
-      setDuration(found.duration);
 
       if (found.sourceType === 'device' && !found.audioUrl && found.deviceContentUri) {
         void hydrateAndPlayDeviceTrack(found, autoPlay);
@@ -962,13 +1012,14 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         // Keep raw URL if relative resolution fails
       }
 
+      const artType = artworkSrc.toLowerCase().endsWith('.webp') ? 'image/webp' : 'image/png';
       ms.metadata = new MediaMetadata({
         title: currentTrack.title,
         artist: currentTrack.artist,
         album: currentTrack.album || 'YOUR MUSIC',
         artwork: [
-          { src: artworkSrc, sizes: '512x512', type: 'image/png' },
-          { src: artworkSrc, sizes: '192x192', type: 'image/png' },
+          { src: artworkSrc, sizes: '512x512', type: artType },
+          { src: artworkSrc, sizes: '192x192', type: artType },
         ],
       });
     }
@@ -1011,12 +1062,6 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         audioEngine.seek(details.seekTime);
       }
     });
-    safeSetHandler('seekbackward', (details) => {
-      audioEngine.nudgeTime(-(details.seekOffset || 10));
-    });
-    safeSetHandler('seekforward', (details) => {
-      audioEngine.nudgeTime(details.seekOffset || 10);
-    });
 
     return () => {
       safeSetHandler('play', null);
@@ -1025,8 +1070,6 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       safeSetHandler('previoustrack', null);
       safeSetHandler('nexttrack', null);
       safeSetHandler('seekto', null);
-      safeSetHandler('seekbackward', null);
-      safeSetHandler('seekforward', null);
     };
   }, [playNext, playPrev]);
 
@@ -1035,7 +1078,10 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     const ms = navigator.mediaSession;
     if (typeof ms.setPositionState !== 'function') return;
 
-    if (!currentTrack || !Number.isFinite(duration) || duration <= 0) {
+    const snap = audioEngine.getSnapshot();
+    const effectiveDuration = snap.duration > 0 ? snap.duration : currentTrack?.duration ?? 0;
+
+    if (!currentTrack || !Number.isFinite(effectiveDuration) || effectiveDuration <= 0) {
       try {
         ms.setPositionState();
       } catch {
@@ -1044,20 +1090,17 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       return;
     }
 
-    const now = performance.now();
-    if (isPlaying && now - lastMediaPosSyncRef.current < 950) return;
-    lastMediaPosSyncRef.current = now;
-
+    lastMediaPosSyncRef.current = performance.now();
     try {
       ms.setPositionState({
-        duration,
+        duration: effectiveDuration,
         playbackRate: Math.max(0.55, Math.min(1.45, dsp.speed)),
-        position: Math.max(0, Math.min(duration, currentTime)),
+        position: Math.max(0, Math.min(effectiveDuration, snap.currentTime)),
       });
     } catch {
       // Ignore transient position state errors
     }
-  }, [currentTrack, currentTime, duration, isPlaying, dsp.speed]);
+  }, [currentTrack, isPlaying, dsp.speed]);
 
   // Sync UI language to <html lang="...">
   useEffect(() => {
@@ -1085,21 +1128,25 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       return;
     }
 
-    const now = performance.now();
-    if (isPlaying && now - lastNativeMediaSyncRef.current < 1200) return;
-    lastNativeMediaSyncRef.current = now;
+    const snap = audioEngine.getSnapshot();
+    lastNativeMediaSyncRef.current = performance.now();
 
     void updateNativeMediaState({
       title: currentTrack.title,
       artist: currentTrack.artist,
       album: currentTrack.album || 'YOUR MUSIC',
       coverUrl: currentTrack.coverUrl,
-      durationSec: Math.max(1, Number.isFinite(duration) ? duration : currentTrack.duration || 180),
-      positionSec: Math.max(0, Number.isFinite(currentTime) ? currentTime : 0),
+      durationSec: Math.max(
+        1,
+        Number.isFinite(snap.duration) && snap.duration > 0
+          ? snap.duration
+          : currentTrack.duration || 180,
+      ),
+      positionSec: Math.max(0, Number.isFinite(snap.currentTime) ? snap.currentTime : 0),
       isPlaying,
       playbackRate: Math.max(0.55, Math.min(1.45, dsp.speed)),
     });
-  }, [currentTrack, isPlaying, duration, currentTime, dsp.speed]);
+  }, [currentTrack, isPlaying, dsp.speed]);
 
   // Two-way Native Android notification / System Dynamic Island button actions -> JS audioEngine
   useEffect(() => {
@@ -1237,7 +1284,6 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             }
             if (!currentTrackIdRef.current && merged.length > 0) {
               setCurrentTrackId(merged[0].id);
-              setDuration(merged[0].duration);
               audioEngine.loadTrack(merged[0], false);
             }
             return merged;
@@ -1378,7 +1424,6 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             setCurrentTrackId(downloadedTrack.id);
             setLoopAState(null);
             setLoopBState(null);
-            setDuration(downloadedTrack.duration);
             audioEngine.loadTrack(downloadedTrack, settingsRef.current.autoPlayDownloaded);
           }
         } catch (err) {
@@ -1410,7 +1455,7 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             title,
             artist: 'Direct Audio Stream',
             genre: 'Direct Audio',
-            bpm: 118,
+            bpm: 0,
             duration: 185,
             coverUrl: generateUniqueTrackCover(title, 'Direct Audio Stream'),
             sourceType: 'direct',
@@ -1454,7 +1499,6 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             setCurrentTrackId(newTrack.id);
             setLoopAState(null);
             setLoopBState(null);
-            setDuration(newTrack.duration);
             audioEngine.loadTrack(newTrack, settingsRef.current.autoPlayDownloaded);
           }
 
@@ -1595,7 +1639,7 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
                         title: mappedTrack.title,
                         artist: mappedTrack.artist,
                         genre: mappedTrack.genre,
-                        bpm: mappedTrack.bpm,
+                        bpm: mappedTrack.bpm ?? 0,
                         duration: mappedTrack.duration,
                         coverUrl: embeddedCover,
                         sourceType: mappedTrack.sourceType,
@@ -1644,7 +1688,6 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
                   setCurrentTrackId(finalTrack.id);
                   setLoopAState(null);
                   setLoopBState(null);
-                  setDuration(finalTrack.duration);
                   audioEngine.loadTrack(finalTrack, settingsRef.current.autoPlayDownloaded);
                 }
               } else if (payload.status === 'error') {
@@ -1798,26 +1841,83 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     };
 
     const handleKeyDown = (e: KeyboardEvent) => {
+      // Ctrl+K / Cmd+K: focus Vault search from anywhere (including inputs)
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        const focusSearch = () => {
+          const input = vaultSearchInputRef.current;
+          if (input) {
+            input.focus();
+            input.select();
+          }
+        };
+        if (vaultSearchInputRef.current) {
+          focusSearch();
+        } else {
+          setActiveTab('deck');
+          window.requestAnimationFrame(() => {
+            window.setTimeout(focusSearch, 30);
+          });
+        }
+        return;
+      }
+
       if (e.key === 'Escape') {
         setTrackContextMenu(null);
         setStageModeOpen(false);
         setInstallModalOpen(false);
         return;
       }
-      if (e.code === 'Space') {
-        const active = document.activeElement as HTMLElement | null;
-        if (
-          active &&
+
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+
+      const active = document.activeElement as HTMLElement | null;
+      const isEditable = Boolean(
+        active &&
           (active.tagName === 'INPUT' ||
             active.tagName === 'TEXTAREA' ||
-            active.tagName === 'BUTTON' ||
-            active.isContentEditable)
-        ) {
-          return;
-        }
+            active.tagName === 'SELECT' ||
+            active.isContentEditable),
+      );
+      if (isEditable) return;
+
+      if (e.code === 'Space') {
+        if (active?.tagName === 'BUTTON') return;
         if (tracksRef.current.length === 0) return;
         e.preventDefault();
         audioEngine.togglePlay();
+        return;
+      }
+
+      if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+        if (!currentTrackIdRef.current || tracksRef.current.length === 0) return;
+        e.preventDefault();
+        const snap = audioEngine.getSnapshot();
+        const delta = e.key === 'ArrowRight' ? 5 : -5;
+        const maxDur = snap.duration > 0 ? snap.duration : currentTrackRef.current?.duration || 0;
+        const target = Math.max(0, snap.currentTime + delta);
+        audioEngine.seek(maxDur > 0 ? Math.min(maxDur, target) : target);
+        return;
+      }
+
+      if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+        e.preventDefault();
+        const delta = e.key === 'ArrowUp' ? 0.05 : -0.05;
+        setVolumeState((prev) => Math.max(0, Math.min(1, Number((prev + delta).toFixed(2)))));
+        if (delta > 0) setMuted(false);
+        return;
+      }
+
+      const lower = e.key.toLowerCase();
+      if (lower === 'm') {
+        e.preventDefault();
+        setMuted((prev) => !prev);
+        return;
+      }
+
+      if (lower === 'f') {
+        e.preventDefault();
+        setStageModeOpen((prev) => !prev);
       }
     };
 
@@ -1899,7 +1999,7 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           title: baseTitle,
           artist: 'Browser Vault',
           genre: 'Local Audio',
-          bpm: 116,
+          bpm: 0,
           duration: 180,
           coverUrl: resolvedCover,
           sourceType: 'upload',
@@ -2026,7 +2126,6 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
         if (!currentTrackIdRef.current && newlyAdded[0]) {
           setCurrentTrackId(newlyAdded[0].id);
-          setDuration(newlyAdded[0].duration);
           audioEngine.loadTrack(newlyAdded[0], false);
         }
 
@@ -2147,13 +2246,9 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           const fallbackIdx = Math.min(Math.max(prevIndex, 0), remaining.length - 1);
           const next = remaining[fallbackIdx];
           setCurrentTrackId(next.id);
-          setCurrentTime(0);
-          setDuration(next.duration);
           audioEngine.loadTrack(next, false);
         } else {
           setCurrentTrackId(null);
-          setCurrentTime(0);
-          setDuration(0);
           setIsPlaying(false);
         }
       }
@@ -2205,7 +2300,7 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     }
   }, []);
 
-  // Filtered vault tracks
+  // Filtered vault tracks (matches title, artist, genre, folder, and sourceType)
   const filteredTracks = useMemo(() => {
     const q = vaultSearch.trim().toLowerCase();
     return tracks.filter((t) => {
@@ -2214,7 +2309,9 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       return (
         t.title.toLowerCase().includes(q) ||
         t.artist.toLowerCase().includes(q) ||
-        t.genre.toLowerCase().includes(q)
+        t.genre.toLowerCase().includes(q) ||
+        (t.folder ? t.folder.toLowerCase().includes(q) : false) ||
+        t.sourceType.toLowerCase().includes(q)
       );
     });
   }, [tracks, vaultFilter, vaultSearch]);
@@ -2356,98 +2453,176 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     [settings.language],
   );
 
-  const value: StudioContextValue = {
-    activeTab,
-    setActiveTab,
+  const value = useMemo<StudioContextValue>(
+    () => ({
+      activeTab,
+      setActiveTab,
 
-    tracks,
-    filteredTracks,
-    currentTrack,
-    currentTrackId,
-    selectTrack,
-    playNext,
-    playPrev,
-    deleteTrack,
-    toggleFavorite,
-    uploadLocalFiles,
+      tracks,
+      filteredTracks,
+      currentTrack,
+      currentTrackId,
+      selectTrack,
+      playNext,
+      playPrev,
+      deleteTrack,
+      toggleFavorite,
+      uploadLocalFiles,
 
-    isScanningDevice,
-    scanDeviceMusic,
+      isScanningDevice,
+      scanDeviceMusic,
 
-    trackContextMenu,
-    openTrackContextMenu,
-    closeTrackContextMenu,
+      trackContextMenu,
+      openTrackContextMenu,
+      closeTrackContextMenu,
 
-    downloadJobs,
-    startClipboardDownload,
-    pasteFromClipboard,
-    backendHealth,
-    refreshBackend,
-    isUpdatingExtractor,
-    updateNativeExtractor,
+      downloadJobs,
+      startClipboardDownload,
+      pasteFromClipboard,
+      backendHealth,
+      refreshBackend,
+      isUpdatingExtractor,
+      updateNativeExtractor,
 
-    canInstallPwa,
-    isStandalonePwa,
-    installModalOpen,
-    setInstallModalOpen,
-    triggerInstallPwa,
+      canInstallPwa,
+      isStandalonePwa,
+      installModalOpen,
+      setInstallModalOpen,
+      triggerInstallPwa,
 
-    appVersion: APP_VERSION,
-    updateInfo,
-    checkForUpdates,
+      appVersion: APP_VERSION,
+      updateInfo,
+      checkForUpdates,
 
-    isPlaying,
-    currentTime,
-    duration,
-    volume,
-    setVolume,
-    muted,
-    toggleMute,
-    shuffle,
-    toggleShuffle,
-    repeatMode,
-    cycleRepeat,
-    togglePlay,
-    seekTo,
-    nudgeScratch,
-    loopA,
-    loopB,
-    setLoopA,
-    setLoopB,
-    clearLoop,
+      isPlaying,
+      volume,
+      setVolume,
+      muted,
+      toggleMute,
+      shuffle,
+      toggleShuffle,
+      repeatMode,
+      cycleRepeat,
+      togglePlay,
+      seekTo,
+      nudgeScratch,
+      loopA,
+      loopB,
+      setLoopA,
+      setLoopB,
+      clearLoop,
 
-    visualizerMode,
-    setVisualizerMode,
-    stageModeOpen,
-    setStageModeOpen,
+      visualizerMode,
+      setVisualizerMode,
+      stageModeOpen,
+      setStageModeOpen,
 
-    dsp,
-    updateDsp,
-    applyDspPreset,
-    audioEngine,
+      dsp,
+      updateDsp,
+      applyDspPreset,
+      audioEngine,
 
-    vaultSearch,
-    setVaultSearch,
-    vaultFilter,
-    setVaultFilter,
+      vaultSearch,
+      setVaultSearch,
+      vaultFilter,
+      setVaultFilter,
+      vaultSearchInputRef,
 
-    notifications,
-    unreadNotificationsCount,
-    markAllNotificationsRead,
-    markNotificationRead,
-    settings,
-    updateSettings,
-    toggleTheme,
-    language: settings.language,
-    setLanguage,
-    toggleLanguage,
-    t,
-    toasts,
-    pushToast,
-    dismissToast,
-  };
+      notifications,
+      unreadNotificationsCount,
+      markAllNotificationsRead,
+      markNotificationRead,
+      settings,
+      updateSettings,
+      toggleTheme,
+      language: settings.language,
+      setLanguage,
+      toggleLanguage,
+      t,
+      toasts,
+      pushToast,
+      dismissToast,
+    }),
+    [
+      activeTab,
+      tracks,
+      filteredTracks,
+      currentTrack,
+      currentTrackId,
+      selectTrack,
+      playNext,
+      playPrev,
+      deleteTrack,
+      toggleFavorite,
+      uploadLocalFiles,
+      isScanningDevice,
+      scanDeviceMusic,
+      trackContextMenu,
+      openTrackContextMenu,
+      closeTrackContextMenu,
+      downloadJobs,
+      startClipboardDownload,
+      pasteFromClipboard,
+      backendHealth,
+      refreshBackend,
+      isUpdatingExtractor,
+      updateNativeExtractor,
+      canInstallPwa,
+      isStandalonePwa,
+      installModalOpen,
+      triggerInstallPwa,
+      updateInfo,
+      checkForUpdates,
+      isPlaying,
+      volume,
+      setVolume,
+      muted,
+      toggleMute,
+      shuffle,
+      toggleShuffle,
+      repeatMode,
+      cycleRepeat,
+      togglePlay,
+      seekTo,
+      nudgeScratch,
+      loopA,
+      loopB,
+      setLoopA,
+      setLoopB,
+      clearLoop,
+      visualizerMode,
+      stageModeOpen,
+      dsp,
+      updateDsp,
+      applyDspPreset,
+      vaultSearch,
+      vaultFilter,
+      notifications,
+      unreadNotificationsCount,
+      markAllNotificationsRead,
+      markNotificationRead,
+      settings,
+      updateSettings,
+      toggleTheme,
+      setLanguage,
+      toggleLanguage,
+      t,
+      toasts,
+      pushToast,
+      dismissToast,
+    ],
+  );
 
-  return <StudioContext.Provider value={value}>{children}</StudioContext.Provider>;
+  return (
+    <StudioContext.Provider value={value}>
+      <PlaybackProgressProvider
+        hasTrack={Boolean(currentTrack)}
+        fallbackDuration={currentTrack?.duration ?? 0}
+      >
+        {children}
+      </PlaybackProgressProvider>
+    </StudioContext.Provider>
+  );
 };
 
 export function useStudio(): StudioContextValue {

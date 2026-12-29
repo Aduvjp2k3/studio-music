@@ -8,7 +8,7 @@ import type {
   VisualizerMode,
 } from '../types/studio';
 
-export const DEFAULT_COVER_URL = './assets/artwork-cover.png';
+export const DEFAULT_COVER_URL = './assets/artwork-cover.webp';
 
 export const VAULT_FILTERS: VaultFilter[] = ['All', 'MP3s', 'Favorites'];
 
@@ -161,7 +161,7 @@ export const DEFAULT_SETTINGS: StudioSettings = {
   studioName: 'YOUR MUSIC',
   userName: 'Elena Brooks',
   userRole: 'Personal Music Player',
-  userAvatar: './assets/manager-avatar.png',
+  userAvatar: './assets/manager-avatar.webp',
   ambientGlow: true,
   autoPasteClipboard: true,
   downloadQuality: '320kbps MP3 (Best)',

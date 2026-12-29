@@ -7,8 +7,10 @@ import {
   DOWNLOADS_DIR,
   IMAGE_EXT_TO_MIME,
   LIBRARY_PATH,
+  MAX_CONCURRENT_JOBS,
   detectCapabilities,
   downloadAudioFromUrl,
+  getDownloadQueueStats,
   getExtForMimeOrName,
   getMimeTypeForExt,
   parseTitleAndArtistFromFilename,
@@ -28,8 +30,17 @@ const PORT = Number(process.env.PORT || 3001);
 const MAX_UPLOAD_BYTES = 150 * 1024 * 1024; // 150 MB
 const MAX_JSON_BYTES = 210 * 1024 * 1024; // allows base64-encoded 150 MB audio
 const MAX_JOBS_RETAINED = 100;
-const CLOUD_RETENTION_MS = Number(process.env.RETENTION_HOURS || 24) * 60 * 60 * 1000;
-const CLEANUP_INTERVAL_MS = 60 * 60 * 1000; // 1 hour
+const CLEANUP_MAX_AGE_MS =
+  Math.max(1, Number(process.env.CLEANUP_MAX_AGE_MINUTES || 20) || 20) * 60 * 1000; // 20 minutes
+const CLEANUP_INTERVAL_MS = 5 * 60 * 1000; // every 5 minutes
+
+// Sliding-window per-IP rate limiting for POST /api/download and POST /api/upload
+const RATE_LIMIT_SHORT_WINDOW_MS = 60 * 1000; // 60 seconds
+const RATE_LIMIT_SHORT_MAX = Math.max(1, Number(process.env.RATE_LIMIT_MINUTE_MAX || 8) || 8);
+const RATE_LIMIT_LONG_WINDOW_MS = 15 * 60 * 1000; // 15 minutes
+const RATE_LIMIT_LONG_MAX = Math.max(1, Number(process.env.RATE_LIMIT_15M_MAX || 30) || 30);
+/** @type {Map<string, number[]>} */
+const ipRateLimitTimestamps = new Map();
 
 /** @type {Array<Record<string, any>>} */
 let libraryTracks = [];
@@ -119,12 +130,94 @@ function saveLibrary() {
   return persistQueue;
 }
 
-async function pruneExpiredCloudFiles() {
-  const cutoff = Date.now() - CLOUD_RETENTION_MS;
+function getClientIp(req) {
+  const xff = req.headers['x-forwarded-for'];
+  if (typeof xff === 'string' && xff.trim()) {
+    const first = xff.split(',')[0].trim();
+    if (first) return first;
+  } else if (Array.isArray(xff) && xff.length > 0) {
+    const first = String(xff[0]).split(',')[0].trim();
+    if (first) return first;
+  }
+  return req.socket?.remoteAddress || 'unknown';
+}
+
+function checkRateLimit(req) {
+  const ip = getClientIp(req);
+  const now = Date.now();
+  const longCutoff = now - RATE_LIMIT_LONG_WINDOW_MS;
+  const shortCutoff = now - RATE_LIMIT_SHORT_WINDOW_MS;
+
+  const existing = ipRateLimitTimestamps.get(ip) || [];
+  const recentLong = existing.filter((ts) => ts > longCutoff);
+
+  const recentShort = recentLong.filter((ts) => ts > shortCutoff);
+  if (recentShort.length >= RATE_LIMIT_SHORT_MAX) {
+    const retryAfterMs = Math.max(1000, recentShort[0] + RATE_LIMIT_SHORT_WINDOW_MS - now);
+    ipRateLimitTimestamps.set(ip, recentLong);
+    return { allowed: false, retryAfterSeconds: Math.ceil(retryAfterMs / 1000) };
+  }
+
+  if (recentLong.length >= RATE_LIMIT_LONG_MAX) {
+    const retryAfterMs = Math.max(1000, recentLong[0] + RATE_LIMIT_LONG_WINDOW_MS - now);
+    ipRateLimitTimestamps.set(ip, recentLong);
+    return { allowed: false, retryAfterSeconds: Math.ceil(retryAfterMs / 1000) };
+  }
+
+  recentLong.push(now);
+  ipRateLimitTimestamps.set(ip, recentLong);
+
+  // Periodic lightweight prune of stale IP buckets
+  if (ipRateLimitTimestamps.size > 500) {
+    for (const [key, list] of ipRateLimitTimestamps.entries()) {
+      if (list.length === 0 || list[list.length - 1] <= longCutoff) {
+        ipRateLimitTimestamps.delete(key);
+      }
+    }
+  }
+
+  return { allowed: true, retryAfterSeconds: 0 };
+}
+
+function sendRateLimited(res, retryAfterSeconds) {
+  setCorsHeaders(res);
+  const payload = {
+    error: `Too many requests. Please wait ${retryAfterSeconds}s before trying again.`,
+    retryAfterSeconds,
+  };
+  const body = JSON.stringify(payload);
+  res.writeHead(429, {
+    'Content-Type': 'application/json; charset=utf-8',
+    'Content-Length': Buffer.byteLength(body),
+    'Retry-After': String(retryAfterSeconds),
+    'Cache-Control': 'no-store',
+  });
+  res.end(body);
+}
+
+async function pruneExpiredDownloads() {
+  const cutoff = Date.now() - CLEANUP_MAX_AGE_MS;
+
+  // Never delete files belonging to active or queued jobs
+  const protectedTrackIds = new Set();
+  for (const job of jobs.values()) {
+    if (
+      job.trackId &&
+      (job.status === 'queued' || job.status === 'fetching' || job.status === 'converting')
+    ) {
+      protectedTrackIds.add(job.trackId);
+    }
+  }
+
   const kept = [];
   let removedTracks = 0;
 
   for (const track of libraryTracks) {
+    if (protectedTrackIds.has(track.id)) {
+      kept.push(track);
+      continue;
+    }
+
     const createdMs = Date.parse(track.createdAt || '');
     if (Number.isFinite(createdMs) && createdMs < cutoff) {
       removedTracks += 1;
@@ -142,7 +235,7 @@ async function pruneExpiredCloudFiles() {
     await saveLibrary();
   }
 
-  // Also prune orphaned files in downloads/ older than retention window
+  // Also prune orphaned/temporary files in downloads/ older than 20 minutes
   const referenced = new Set(['library.json', '.gitkeep']);
   for (const track of libraryTracks) {
     if (track.filename) referenced.add(track.filename);
@@ -154,6 +247,16 @@ async function pruneExpiredCloudFiles() {
     const entries = await fsp.readdir(DOWNLOADS_DIR);
     for (const name of entries) {
       if (referenced.has(name)) continue;
+
+      let isProtectedTemp = false;
+      for (const activeId of protectedTrackIds) {
+        if (name === activeId || name.startsWith(`${activeId}.`)) {
+          isProtectedTemp = true;
+          break;
+        }
+      }
+      if (isProtectedTemp) continue;
+
       const fullPath = path.join(DOWNLOADS_DIR, name);
       try {
         const stat = await fsp.stat(fullPath);
@@ -171,7 +274,7 @@ async function pruneExpiredCloudFiles() {
 
   if (removedTracks > 0 || removedOrphans > 0) {
     console.log(
-      `[STUDIO Backend] Cloud cleanup pruned ${removedTracks} expired tracks and ${removedOrphans} orphaned files`,
+      `[STUDIO Backend] Cleanup pruned ${removedTracks} expired tracks and ${removedOrphans} orphaned files (>20m)`,
     );
   }
 }
@@ -271,10 +374,8 @@ function parseSingleMultipartFile(bodyBuf, contentType) {
 }
 
 async function runDownloadJob(job) {
-  const trackId = createId('trk');
-  job.status = 'fetching';
-  job.progress = 3;
-  job.stage = 'Starting download...';
+  const trackId = job.trackId || createId('trk');
+  job.trackId = trackId;
 
   try {
     const record = await downloadAudioFromUrl({
@@ -633,6 +734,7 @@ async function handleRequest(req, res) {
       },
       ytDlpVersion: caps.ytDlpVersion,
       trackCount: libraryTracks.length,
+      queue: getDownloadQueueStats(),
     });
     return;
   }
@@ -647,6 +749,12 @@ async function handleRequest(req, res) {
 
   // POST /api/download
   if (method === 'POST' && pathname === '/api/download') {
+    const rl = checkRateLimit(req);
+    if (!rl.allowed) {
+      sendRateLimited(res, rl.retryAfterSeconds);
+      return;
+    }
+
     const body = await readJsonBody(req);
     const validation = validateAndNormalizeUrl(body?.url);
     if (!validation.ok) {
@@ -655,8 +763,10 @@ async function handleRequest(req, res) {
     }
 
     const jobId = createId('job');
+    const trackId = createId('trk');
     const job = {
       id: jobId,
+      trackId,
       url: validation.url,
       status: 'queued',
       progress: 0,
@@ -665,7 +775,7 @@ async function handleRequest(req, res) {
     jobs.set(jobId, job);
     pruneJobs();
 
-    // Start download job asynchronously
+    // Start download job asynchronously (concurrency-limited in downloader.mjs)
     void runDownloadJob(job);
 
     sendJson(res, 202, { jobId, url: validation.url });
@@ -693,6 +803,12 @@ async function handleRequest(req, res) {
 
   // POST /api/upload
   if (method === 'POST' && pathname === '/api/upload') {
+    const rl = checkRateLimit(req);
+    if (!rl.allowed) {
+      sendRateLimited(res, rl.retryAfterSeconds);
+      return;
+    }
+
     await handleUpload(req, res);
     return;
   }
@@ -771,13 +887,12 @@ async function main() {
   await loadLibrary();
   const caps = await detectCapabilities(true);
 
-  if (IS_CLOUD) {
-    void pruneExpiredCloudFiles();
-    const cleanupTimer = setInterval(() => {
-      void pruneExpiredCloudFiles();
-    }, CLEANUP_INTERVAL_MS);
-    cleanupTimer.unref();
-  }
+  // Automatic 20-minute cleanup every 5 minutes (skips active/queued job IDs)
+  void pruneExpiredDownloads();
+  const cleanupTimer = setInterval(() => {
+    void pruneExpiredDownloads();
+  }, CLEANUP_INTERVAL_MS);
+  cleanupTimer.unref();
 
   const server = http.createServer((req, res) => {
     handleRequest(req, res).catch((err) => {
@@ -792,7 +907,7 @@ async function main() {
 
   server.listen(PORT, HOST, () => {
     console.log(
-      `[STUDIO Backend] Listening on http://${HOST}:${PORT} | cloud: ${IS_CLOUD} | yt-dlp: ${
+      `[STUDIO Backend] Listening on http://${HOST}:${PORT} | cloud: ${IS_CLOUD} | maxConcurrent: ${MAX_CONCURRENT_JOBS} | cleanup: 20m/5m | yt-dlp: ${
         caps.ytDlp ? `ready (${caps.ytDlpVersion})` : 'unavailable'
       } | ffmpeg: ${caps.ffmpeg ? 'ready' : 'unavailable'} | tracks: ${libraryTracks.length}`,
     );

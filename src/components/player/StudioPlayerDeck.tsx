@@ -47,16 +47,33 @@ const SOURCE_BADGE: Record<TrackSourceType, { label: string; accent: string }> =
 
 const LED_COUNT = 12;
 
-/** Zero-re-render 60fps Stereo Hardware LED VU Meter driven directly via DOM refs */
+/** Zero-re-render Stereo Hardware LED VU Meter with battery-guard idle sleep */
 const StereoVuMeters: React.FC = () => {
-  const { audioEngine } = useStudio();
+  const { audioEngine, isPlaying } = useStudio();
   const leftRefs = useRef<(HTMLSpanElement | null)[]>([]);
   const rightRefs = useRef<(HTMLSpanElement | null)[]>([]);
+  const isPlayingRef = useRef(isPlaying);
+  isPlayingRef.current = isPlaying;
 
   useEffect(() => {
     let rafId = 0;
+    let running = false;
+
+    const stop = () => {
+      if (rafId !== 0) {
+        window.cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
+      running = false;
+    };
 
     const tick = () => {
+      rafId = 0;
+      if (document.hidden) {
+        running = false;
+        return;
+      }
+
       const { vuLeft, vuRight } = audioEngine.getRealtimeMetrics();
       const litL = Math.round(vuLeft * LED_COUNT);
       const litR = Math.round(vuRight * LED_COUNT);
@@ -84,12 +101,33 @@ const StereoVuMeters: React.FC = () => {
           elR.style.boxShadow = on ? `0 0 6px ${onColor}` : 'none';
         }
       }
+
+      if (!isPlayingRef.current && litL === 0 && litR === 0) {
+        running = false;
+        return;
+      }
+
       rafId = window.requestAnimationFrame(tick);
     };
 
-    rafId = window.requestAnimationFrame(tick);
-    return () => window.cancelAnimationFrame(rafId);
-  }, [audioEngine]);
+    const start = () => {
+      if (document.hidden || running) return;
+      running = true;
+      rafId = window.requestAnimationFrame(tick);
+    };
+
+    const onVisibility = () => {
+      if (document.hidden) stop();
+      else start();
+    };
+
+    document.addEventListener('visibilitychange', onVisibility);
+    start();
+    return () => {
+      stop();
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, [audioEngine, isPlaying]);
 
   return (
     <div
@@ -132,8 +170,6 @@ export const StudioPlayerDeck: React.FC = () => {
   const {
     currentTrack,
     isPlaying,
-    currentTime,
-    duration,
     volume,
     setVolume,
     muted,
@@ -198,7 +234,7 @@ export const StudioPlayerDeck: React.FC = () => {
   return (
     <section
       aria-label="YOUR MUSIC Hardware Turntable & Spatial Sound Console"
-      className="studio-hardware-chassis relative flex min-h-0 flex-1 flex-col overflow-hidden rounded-[26px] p-3 text-white sm:rounded-[28px] sm:p-4"
+      className="studio-hardware-chassis relative flex min-h-0 flex-1 flex-col overflow-hidden rounded-[26px] p-3 text-white sm:rounded-[28px] sm:p-4 lg:px-4 lg:pt-3.5 lg:pb-4"
     >
       {/* Row 1: Hardware Top Console Strip (Mode Switcher + Export + Stage Mode) */}
       <div className="mb-2.5 flex shrink-0 flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
@@ -271,31 +307,37 @@ export const StudioPlayerDeck: React.FC = () => {
           </div>
         </div>
 
-        {/* Mobile Horizontally Scrollable 4 Visualizer Mode Selector Rail */}
-        <div
-          role="tablist"
-          aria-label="Visualizer Mode Mobile"
-          className="studio-scroll-x flex items-center gap-1 rounded-full border border-white/[0.07] bg-[#09090B] p-0.5 sm:hidden"
-        >
-          {VISUALIZER_MODES.map((m) => {
-            const active = visualizerMode === m.id;
-            return (
-              <button
-                key={m.id}
-                type="button"
-                role="tab"
-                aria-selected={active}
-                onClick={() => setVisualizerMode(m.id)}
-                className={`shrink-0 cursor-pointer whitespace-nowrap rounded-full px-3 py-1.5 text-[11px] font-semibold transition ${
-                  active
-                    ? 'bg-[#FF5D0A] text-white shadow-[0_3px_12px_rgba(255,93,10,0.42)]'
-                    : 'text-white/60 hover:text-white'
-                }`}
-              >
-                {t(VIZ_LABEL_KEY[m.id])}
-              </button>
-            );
-          })}
+        {/* Mobile Horizontally Scrollable 4 Visualizer Mode Selector Rail with Right-Edge Fade */}
+        <div className="relative sm:hidden">
+          <div
+            role="tablist"
+            aria-label="Visualizer Mode Mobile"
+            className="studio-scroll-x flex items-center gap-1 rounded-full border border-white/[0.07] bg-[#09090B] py-0.5 pr-7 pl-0.5"
+          >
+            {VISUALIZER_MODES.map((m) => {
+              const active = visualizerMode === m.id;
+              return (
+                <button
+                  key={m.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => setVisualizerMode(m.id)}
+                  className={`shrink-0 cursor-pointer whitespace-nowrap rounded-full px-3 py-1.5 text-[11px] font-semibold transition ${
+                    active
+                      ? 'bg-[#FF5D0A] text-white shadow-[0_3px_12px_rgba(255,93,10,0.42)]'
+                      : 'text-white/60 hover:text-white'
+                  }`}
+                >
+                  {t(VIZ_LABEL_KEY[m.id])}
+                </button>
+              );
+            })}
+          </div>
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute top-0.5 right-0.5 bottom-0.5 w-8 rounded-r-full bg-gradient-to-l from-[#09090B] via-[#09090B]/75 to-transparent"
+          />
         </div>
 
         {/* Desktop/Tablet Right Actions: Save .MP3 + Cinema Stage Mode */}
@@ -332,33 +374,88 @@ export const StudioPlayerDeck: React.FC = () => {
         </div>
       </div>
 
+      {/* Mobile Dedicated Track Header Strictly ABOVE the Turntable Canvas (< lg ONLY) */}
+      {currentTrack && (
+        <div
+          onContextMenu={(e) => openTrackContextMenu(currentTrack.id, e)}
+          className="mb-2 flex shrink-0 items-center justify-between gap-2.5 px-0.5 lg:hidden"
+        >
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-1.5">
+              <span
+                className={`rounded-full border px-2 py-0.5 text-[9px] font-bold tracking-[0.1em] uppercase ${badge.accent}`}
+              >
+                {badge.label}
+              </span>
+              {currentTrack.bpm && currentTrack.bpm > 0 && (
+                <span className="rounded-full border border-white/10 bg-white/[0.05] px-2 py-0.5 text-[9.5px] font-medium tabular-nums text-white/65">
+                  {Math.round(currentTrack.bpm * dsp.speed)} BPM
+                </span>
+              )}
+            </div>
+            <h2 className="font-display mt-0.5 truncate text-[16px] leading-snug font-bold tracking-[-0.02em] text-white">
+              {currentTrack.title}
+            </h2>
+            <p className="truncate text-[11.5px] font-medium text-white/60">
+              {currentTrack.artist}
+              {currentTrack.genre ? ` · ${currentTrack.genre}` : ''}
+            </p>
+          </div>
+
+          <div className="flex shrink-0 items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => void toggleFavorite(currentTrack.id)}
+              aria-label={currentTrack.favorite ? 'Remove from favorites' : 'Add to favorites'}
+              className={`flex h-9 w-9 cursor-pointer items-center justify-center rounded-full border transition active:scale-90 ${
+                currentTrack.favorite
+                  ? 'border-[#FF5D0A]/50 bg-[#FF5D0A]/20 text-[#FF5D0A]'
+                  : 'border-white/10 bg-white/[0.05] text-white/60 hover:text-white'
+              }`}
+            >
+              <Heart
+                className="h-4 w-4"
+                fill={currentTrack.favorite ? 'currentColor' : 'none'}
+              />
+            </button>
+            <button
+              type="button"
+              onClick={(e) => openTrackContextMenu(currentTrack.id, e)}
+              aria-label={`Track options for ${currentTrack.title}`}
+              className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-full border border-white/10 bg-white/[0.05] text-white/70 transition hover:text-white active:scale-90"
+            >
+              <MoreVertical className="h-4 w-4" />
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Row 2: Sculptural Hardware Turntable & Spatial Visualizer Bay */}
-      <div className="studio-hardware-well relative h-[248px] overflow-hidden rounded-[22px] sm:h-[300px] lg:h-auto lg:min-h-[210px] lg:flex-1">
+      <div className="studio-hardware-well relative h-[234px] overflow-hidden rounded-[22px] sm:h-[296px] lg:h-auto lg:min-h-[200px] lg:flex-1">
         <VinylTurntableCanvas
           mode={visualizerMode}
           coverUrl={currentTrack?.coverUrl ?? null}
           isPlaying={Boolean(hasTrack && isPlaying)}
-          currentTime={hasTrack ? currentTime : 0}
-          duration={hasTrack ? duration : 1}
           speed={dsp.speed}
+          fxExpanded={fxOpen}
           onScratchDelta={hasTrack ? nudgeScratch : undefined}
           onTogglePlay={hasTrack ? togglePlay : undefined}
         />
 
-        {/* Subtle Corner Dark Scrim so Track Plaque Stays Crisp Across All 4 Visualizers */}
+        {/* Desktop-only Corner Dark Scrim so Floating Track Plaque Stays Crisp (lg+ UNCHANGED) */}
         {hasTrack && (
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute top-0 left-0 z-10 h-28 w-72 bg-gradient-to-br from-[#070709]/88 via-[#070709]/48 to-transparent"
+            className="pointer-events-none absolute top-0 left-0 z-10 hidden h-28 w-[68%] bg-gradient-to-br from-[#070709]/88 via-[#070709]/48 to-transparent lg:block"
           />
         )}
 
-        {/* Top-Left Track Identity Glass Plaque (Right-Click / Tap ⋮ for Track Context Menu) */}
+        {/* Desktop-only Top-Left Floating Track Identity Glass Plaque (lg+ UNCHANGED) */}
         {currentTrack && (
           <div
             onContextMenu={(e) => openTrackContextMenu(currentTrack.id, e)}
             title="Right-click for track options"
-            className="absolute top-2.5 left-3 z-20 flex max-w-[205px] cursor-context-menu flex-col gap-0.5 sm:top-3 sm:left-3.5 sm:max-w-[235px] sm:gap-1"
+            className="absolute top-3 left-3.5 z-20 hidden max-w-[78%] cursor-context-menu flex-col gap-1 lg:flex"
           >
             <div className="flex items-center gap-1.5">
               <span
@@ -366,13 +463,15 @@ export const StudioPlayerDeck: React.FC = () => {
               >
                 {badge.label}
               </span>
-              <span className="rounded-full border border-white/10 bg-black/50 px-2 py-0.5 text-[9.5px] font-medium tabular-nums text-white/65 backdrop-blur-md">
-                {currentTrack.bpm} BPM
-              </span>
+              {currentTrack.bpm && currentTrack.bpm > 0 && (
+                <span className="rounded-full border border-white/10 bg-black/50 px-2 py-0.5 text-[9.5px] font-medium tabular-nums text-white/65 backdrop-blur-md">
+                  {Math.round(currentTrack.bpm * dsp.speed)} BPM
+                </span>
+              )}
             </div>
 
-            <div className="flex items-center gap-1.5 sm:gap-2">
-              <h2 className="font-display truncate text-[15.5px] leading-tight font-bold tracking-[-0.02em] text-white drop-shadow sm:text-[17px]">
+            <div className="flex items-center gap-2">
+              <h2 className="font-display truncate text-[17px] leading-tight font-bold tracking-[-0.02em] text-white drop-shadow">
                 {currentTrack.title}
               </h2>
               <button
@@ -390,17 +489,9 @@ export const StudioPlayerDeck: React.FC = () => {
                   fill={currentTrack.favorite ? 'currentColor' : 'none'}
                 />
               </button>
-              <button
-                type="button"
-                onClick={(e) => openTrackContextMenu(currentTrack.id, e)}
-                aria-label={`Track options for ${currentTrack.title}`}
-                className="flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-full border border-white/10 bg-black/45 text-white/60 transition hover:text-white lg:hidden"
-              >
-                <MoreVertical className="h-3 w-3" />
-              </button>
             </div>
 
-            <p className="truncate text-[11px] font-medium text-white/60 sm:text-[11.5px]">
+            <p className="truncate text-[11.5px] font-medium text-white/60">
               {currentTrack.artist}
               {currentTrack.genre ? ` · ${currentTrack.genre}` : ''}
             </p>
@@ -466,10 +557,11 @@ export const StudioPlayerDeck: React.FC = () => {
           </div>
         )}
 
-        {/* Bottom-Left Subtle Tactile Hint */}
+        {/* Bottom-Left Subtle Tactile Hint (Mobile Touch Copy on < lg, Desktop Copy on lg+) */}
         {hasTrack && visualizerMode === 'vinyl' && (
-          <span className="pointer-events-none absolute bottom-2 left-3 z-20 text-[9.5px] font-medium tracking-wide text-white/35 sm:bottom-2.5 sm:left-3.5 sm:text-[10px]">
-            {t('deck.scratchHint')}
+          <span className="pointer-events-none absolute bottom-2 left-3 z-20 text-[9.5px] font-medium tracking-wide text-white/40 sm:bottom-2.5 sm:left-3.5 sm:text-[10px]">
+            <span className="lg:hidden">{t('deck.swipeScratch')}</span>
+            <span className="hidden lg:inline">{t('deck.scratchHint')}</span>
           </span>
         )}
 
@@ -590,9 +682,9 @@ export const StudioPlayerDeck: React.FC = () => {
           </button>
         </div>
 
-        {/* Right: Hardware Volume Fader + FX Rack Drawer Toggle */}
-        <div className="flex items-center justify-between gap-2 sm:justify-end">
-          <div className="flex flex-1 items-center gap-2 rounded-full border border-white/[0.07] bg-[#141418] px-3 py-2 sm:flex-none sm:gap-1.5 sm:px-2.5 sm:py-1.5">
+        {/* Right: Hardware Volume Fader (Desktop lg+ ONLY) + FX Rack Drawer Toggle */}
+        <div className="flex items-center justify-center gap-2 sm:justify-end">
+          <div className="hidden items-center gap-1.5 rounded-full border border-white/[0.07] bg-[#141418] px-2.5 py-1.5 lg:flex">
             <button
               type="button"
               onClick={toggleMute}
@@ -613,7 +705,7 @@ export const StudioPlayerDeck: React.FC = () => {
               value={muted ? 0 : volume}
               onChange={(e) => setVolume(Number(e.target.value))}
               aria-label="Master Volume"
-              className="studio-range min-w-0 flex-1 sm:w-[68px] sm:flex-none"
+              className="studio-range w-[68px]"
             />
             <span className="w-[26px] text-right text-[10px] font-medium tabular-nums text-white/50">
               {Math.round((muted ? 0 : volume) * 100)}
@@ -625,7 +717,7 @@ export const StudioPlayerDeck: React.FC = () => {
             onClick={() => setFxOpen((prev) => !prev)}
             aria-expanded={fxOpen}
             title={fxOpen ? 'Collapse Hardware FX Rack' : 'Expand Hardware FX Rack'}
-            className={`inline-flex h-10 shrink-0 cursor-pointer items-center gap-1.5 rounded-full border px-3.5 text-[11px] font-semibold transition active:scale-95 sm:h-9 sm:px-3 ${
+            className={`inline-flex h-9 shrink-0 cursor-pointer items-center gap-1.5 rounded-full border px-4 text-[11px] font-semibold transition active:scale-95 sm:px-3 ${
               fxOpen
                 ? 'border-[#FF5D0A]/55 bg-[#FF5D0A]/16 text-[#FF8C42]'
                 : 'border-white/[0.08] bg-[#16161A] text-white/65 hover:border-white/20 hover:text-white'

@@ -75,31 +75,31 @@ export const LeftNavRail: React.FC = () => {
           isExpanded ? 'w-[186px]' : 'w-[52px]'
         }`}
       >
-        {/* Top Back / Expand Toggle aligned with STUDIO wordmark */}
-        <div className="flex h-[48px] items-center justify-center">
-          <button
-            type="button"
-            onClick={handleBackOrToggle}
-            title={
-              activeTab !== 'deck'
-                ? t('nav.backToDeck')
-                : isExpanded
-                  ? t('nav.collapseRail')
-                  : t('nav.expandRail')
-            }
-            aria-label={activeTab !== 'deck' ? t('nav.backToDeck') : t('nav.expandRail')}
-            className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-full text-[#111112] transition hover:bg-white hover:shadow-[0_2px_10px_rgba(0,0,0,0.05)]"
-          >
-            <ArrowLeft
-              className={`h-[18px] w-[18px] stroke-[1.8] transition-transform duration-200 ${
-                isExpanded && activeTab === 'deck' ? 'rotate-180' : ''
-              }`}
-            />
-          </button>
-        </div>
+        {/* Top Back Toggle — hidden on main deck, shown on secondary views to return cleanly */}
+        {activeTab !== 'deck' && (
+          <div className="mb-3 flex h-[44px] items-center justify-center">
+            <button
+              type="button"
+              onClick={handleBackOrToggle}
+              title={t('nav.backToDeck')}
+              aria-label={t('nav.backToDeck')}
+              className="group relative flex h-10 w-10 cursor-pointer items-center justify-center rounded-full border border-black/[0.04] bg-white text-[#111112] shadow-[0_2px_10px_rgba(0,0,0,0.04)] transition hover:bg-neutral-50 hover:text-[#FF5D0A]"
+            >
+              <ArrowLeft className="h-[18px] w-[18px] stroke-[1.8]" />
+              {!isExpanded && (
+                <span
+                  role="tooltip"
+                  className="pointer-events-none absolute left-full z-50 ml-3 translate-x-1 rounded-full border border-white/10 bg-[#0E0E0F] px-3 py-1.5 text-[11.5px] font-semibold text-white opacity-0 shadow-xl transition-all duration-150 before:absolute before:top-1/2 before:-left-1 before:h-2 before:w-2 before:-translate-y-1/2 before:rotate-45 before:border-b before:border-l before:border-white/10 before:bg-[#0E0E0F] before:content-[''] group-hover:translate-x-0 group-hover:opacity-100 whitespace-nowrap"
+                >
+                  {t('nav.backToDeck')}
+                </span>
+              )}
+            </button>
+          </div>
+        )}
 
         {/* Vertical Stack of Circular 46px Nav Buttons */}
-        <nav className="mt-[48px] flex flex-col gap-[16px]">
+        <nav className={`flex flex-col gap-[16px] ${activeTab === 'deck' ? 'mt-2' : ''}`}>
           {NAV_ITEMS.map((item) => {
             const isActive = activeTab === item.id;
             const showDownloadPulse = item.id === 'downloader' && hasActiveDownload;
@@ -155,11 +155,11 @@ export const LeftNavRail: React.FC = () => {
                   )}
                 </button>
 
-                {/* Crisp hover tooltip in compact circular mode */}
+                {/* Crisp hover tooltip with left arrow pointer in compact circular mode */}
                 {!isExpanded && (
                   <span
                     role="tooltip"
-                    className="pointer-events-none absolute left-full z-50 ml-3 translate-x-1 rounded-full bg-[#0E0E0F] px-2.5 py-1 text-[11.5px] font-medium text-white opacity-0 shadow-lg transition-all duration-150 group-hover:translate-x-0 group-hover:opacity-100 whitespace-nowrap"
+                    className="pointer-events-none absolute left-full z-50 ml-3 translate-x-1 rounded-full border border-white/10 bg-[#0E0E0F] px-3 py-1.5 text-[11.5px] font-semibold text-white opacity-0 shadow-xl transition-all duration-150 before:absolute before:top-1/2 before:-left-1 before:h-2 before:w-2 before:-translate-y-1/2 before:rotate-45 before:border-b before:border-l before:border-white/10 before:bg-[#0E0E0F] before:content-[''] group-hover:translate-x-0 group-hover:opacity-100 whitespace-nowrap"
                   >
                     {label}
                   </span>

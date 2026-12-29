@@ -90,6 +90,8 @@ export const InstallPwaModal: React.FC = () => {
                 <img
                   src="./icons/icon-192.png"
                   alt="YOUR MUSIC App Icon"
+                  loading="lazy"
+                  decoding="async"
                   className="h-12 w-12 shrink-0 rounded-[14px] object-cover ring-1 ring-white/15 shadow-[0_8px_20px_rgba(255,93,10,0.28)]"
                 />
                 <div>

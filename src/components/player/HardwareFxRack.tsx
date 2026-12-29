@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Disc3, Zap } from 'lucide-react';
+import { Disc3, RotateCcw, Zap } from 'lucide-react';
 import { useStudio } from '../../context/StudioContext';
 import { DSP_PRESET_ORDER } from '../../data/mockData';
 import type { TranslationKey } from '../../i18n/translations';
@@ -261,11 +261,11 @@ export const HardwareFxRack: React.FC<HardwareFxRackProps> = ({ compact = false 
   return (
     <div
       className={`studio-hardware-well rounded-[20px] ${
-        compact ? 'px-3.5 py-2.5' : 'px-4 py-3'
+        compact ? 'px-3.5 pt-2.5 pb-3 lg:pb-3.5' : 'px-4 py-3'
       }`}
     >
       {/* Top Row: 6 Glowing DSP Preset Pills (incl. Max Boost) + Tactile Vinyl Crackle LED Toggle */}
-      <div className="mb-2.5 flex items-center justify-between gap-2">
+      <div className="mb-2.5 flex items-center justify-between gap-2 lg:mb-2">
         <div className="studio-scroll-x flex min-w-0 flex-1 flex-nowrap items-center gap-1.5">
           {DSP_PRESET_ORDER.map((presetName) => {
             const active = dsp.preset === presetName;
@@ -321,8 +321,8 @@ export const HardwareFxRack: React.FC<HardwareFxRackProps> = ({ compact = false 
         </button>
       </div>
 
-      {/* 7 Tactile Vertically-Draggable Rotary Hardware Knobs (incl. Volume Boost 100%-300%) */}
-      <div className="grid grid-cols-4 gap-y-2.5 sm:grid-cols-7 sm:gap-y-2">
+      {/* 7 Rotary Hardware Knobs (lg: 7-col strip UNCHANGED; < lg: symmetrical 4×2 grid with 8th Reset FX tile) */}
+      <div className="grid grid-cols-4 gap-y-3 lg:grid-cols-7 lg:gap-y-2">
         <RotaryKnob
           label={t('fx.knobLow')}
           value={dsp.low}
@@ -398,6 +398,24 @@ export const HardwareFxRack: React.FC<HardwareFxRackProps> = ({ compact = false 
           formatValue={(v) => (v > 100 ? `+${Math.round(v)}%` : '100%')}
           onChange={(boost) => updateDsp({ boost })}
         />
+
+        {/* 8th Mobile/Tablet Symmetrical Grid Tile: Reset FX (< lg ONLY) */}
+        <div className="flex flex-col items-center justify-start select-none lg:hidden">
+          <button
+            type="button"
+            onClick={() => applyDspPreset('Original')}
+            aria-label={t('fx.resetFx')}
+            className="flex h-[54px] w-[54px] cursor-pointer items-center justify-center rounded-full border border-white/12 bg-[#17171C] text-white/75 shadow-[0_6px_14px_rgba(0,0,0,0.45)] transition hover:border-[#FF5D0A]/60 hover:text-[#FF8C42] active:scale-95"
+          >
+            <RotateCcw className="h-4 w-4" />
+          </button>
+          <span className="mt-0.5 text-[9.5px] font-bold tracking-[0.1em] text-white/60 uppercase">
+            {t('fx.resetFx')}
+          </span>
+          <span className="text-[10px] font-medium leading-tight text-white/40">
+            0 dB
+          </span>
+        </div>
       </div>
     </div>
   );

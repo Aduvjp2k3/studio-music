@@ -1,6 +1,7 @@
 import React, { useRef, useState } from 'react';
 import { Repeat, X } from 'lucide-react';
 import { useStudio } from '../../context/StudioContext';
+import { usePlaybackProgress } from '../../context/PlaybackProgressContext';
 
 export interface WaveformScrubberProps {
   compact?: boolean;
@@ -16,9 +17,6 @@ function formatClock(sec: number): string {
 export const WaveformScrubber: React.FC<WaveformScrubberProps> = ({ compact = false }) => {
   const {
     currentTrack,
-    currentTime,
-    duration,
-    seekTo,
     loopA,
     loopB,
     setLoopA,
@@ -27,6 +25,7 @@ export const WaveformScrubber: React.FC<WaveformScrubberProps> = ({ compact = fa
     dsp,
     t,
   } = useStudio();
+  const { currentTime, duration, seekTo, setIsSeeking } = usePlaybackProgress();
 
   const trackRef = useRef<HTMLDivElement | null>(null);
   const draggingRef = useRef(false);
@@ -45,7 +44,10 @@ export const WaveformScrubber: React.FC<WaveformScrubberProps> = ({ compact = fa
   const hasLoopSpan = loopAFrac !== null && loopBFrac !== null && loopBFrac > loopAFrac;
   const hasAnyLoop = hasTrack && (loopA !== null || loopB !== null);
 
-  const effectiveBpm = hasTrack ? Math.round(currentTrack.bpm * dsp.speed) : 0;
+  const effectiveBpm =
+    currentTrack && currentTrack.bpm && currentTrack.bpm > 0
+      ? Math.round(currentTrack.bpm * dsp.speed)
+      : null;
 
   const fracFromClientX = (clientX: number): number => {
     const el = trackRef.current;
@@ -57,6 +59,7 @@ export const WaveformScrubber: React.FC<WaveformScrubberProps> = ({ compact = fa
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (!hasTrack) return;
     draggingRef.current = true;
+    setIsSeeking(true);
     e.currentTarget.setPointerCapture(e.pointerId);
     const frac = fracFromClientX(e.clientX);
     setHoverFrac(frac);
@@ -75,6 +78,7 @@ export const WaveformScrubber: React.FC<WaveformScrubberProps> = ({ compact = fa
   const handlePointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
     if (!draggingRef.current) return;
     draggingRef.current = false;
+    setIsSeeking(false);
     try {
       e.currentTarget.releasePointerCapture(e.pointerId);
     } catch {
@@ -162,7 +166,9 @@ export const WaveformScrubber: React.FC<WaveformScrubberProps> = ({ compact = fa
           {!compact && (
             <span className="ml-1 hidden rounded-md border border-white/[0.07] bg-white/[0.03] px-2 py-0.5 text-[10px] font-medium tabular-nums text-white/55 md:inline-flex">
               {hasTrack
-                ? `${effectiveBpm} BPM${Math.abs(dsp.speed - 1) > 0.01 ? ` · ${dsp.speed.toFixed(2)}×` : ''}`
+                ? effectiveBpm !== null
+                  ? `${effectiveBpm} BPM${Math.abs(dsp.speed - 1) > 0.01 ? ` · ${dsp.speed.toFixed(2)}×` : ''}`
+                  : `-- BPM${Math.abs(dsp.speed - 1) > 0.01 ? ` · ${dsp.speed.toFixed(2)}×` : ''}`
                 : t('deck.emptyDeck')}
             </span>
           )}
@@ -181,6 +187,7 @@ export const WaveformScrubber: React.FC<WaveformScrubberProps> = ({ compact = fa
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
+        onPointerCancel={handlePointerUp}
         onPointerLeave={() => {
           if (!draggingRef.current) setHoverFrac(null);
         }}
@@ -206,7 +213,7 @@ export const WaveformScrubber: React.FC<WaveformScrubberProps> = ({ compact = fa
               left: `${loopAFrac * 100}%`,
               width: `${(loopBFrac - loopAFrac) * 100}%`,
             }}
-            className="pointer-events-none absolute inset-y-0 z-10 rounded-sm border-x border-[#FF5D0A]/80 bg-[#FF5D0A]/18"
+            className="pointer-events-none absolute inset-y-0 z-10 rounded-[4px] border-x border-y border-x-[#FF5D0A] border-y-[#FF5D0A]/55 bg-[#FF5D0A]/22 shadow-[inset_0_0_12px_rgba(255,93,10,0.25)]"
           />
         )}
 
@@ -215,9 +222,9 @@ export const WaveformScrubber: React.FC<WaveformScrubberProps> = ({ compact = fa
           <div
             aria-hidden="true"
             style={{ left: `${loopAFrac * 100}%` }}
-            className="pointer-events-none absolute inset-y-0 z-20 w-[1.5px] bg-[#FF5D0A]"
+            className="pointer-events-none absolute inset-y-0 z-20 w-[2px] -translate-x-1/2 bg-[#FF5D0A] shadow-[0_0_8px_rgba(255,93,10,0.9)]"
           >
-            <span className="absolute -top-1 -left-[6px] rounded-xs bg-[#FF5D0A] px-[3px] py-[0.5px] text-[8px] leading-none font-extrabold text-white shadow">
+            <span className="absolute -top-1.5 -left-[6px] rounded-[3px] bg-[#FF5D0A] px-[3.5px] py-[1px] text-[8px] leading-none font-extrabold text-white shadow-[0_2px_6px_rgba(255,93,10,0.7)]">
               A
             </span>
           </div>
@@ -228,9 +235,9 @@ export const WaveformScrubber: React.FC<WaveformScrubberProps> = ({ compact = fa
           <div
             aria-hidden="true"
             style={{ left: `${loopBFrac * 100}%` }}
-            className="pointer-events-none absolute inset-y-0 z-20 w-[1.5px] bg-[#FF5D0A]"
+            className="pointer-events-none absolute inset-y-0 z-20 w-[2px] -translate-x-1/2 bg-[#FF5D0A] shadow-[0_0_8px_rgba(255,93,10,0.9)]"
           >
-            <span className="absolute -top-1 -left-[6px] rounded-xs bg-[#FF5D0A] px-[3px] py-[0.5px] text-[8px] leading-none font-extrabold text-white shadow">
+            <span className="absolute -top-1.5 -left-[6px] rounded-[3px] bg-[#FF5D0A] px-[3.5px] py-[1px] text-[8px] leading-none font-extrabold text-white shadow-[0_2px_6px_rgba(255,93,10,0.7)]">
               B
             </span>
           </div>
@@ -240,19 +247,29 @@ export const WaveformScrubber: React.FC<WaveformScrubberProps> = ({ compact = fa
         {peaks.map((peak, idx) => {
           const barFrac = idx / Math.max(peaks.length - 1, 1);
           const isPlayed = barFrac <= progressFrac;
+          const isInLoop =
+            hasLoopSpan &&
+            loopAFrac !== null &&
+            loopBFrac !== null &&
+            barFrac >= loopAFrac &&
+            barFrac <= loopBFrac;
           const isInHoverRange = hoverFrac !== null && barFrac <= hoverFrac && !isPlayed;
           const heightPct = Math.max(16, Math.min(96, Math.round(peak * 94)));
 
           return (
-            <div key={idx} className="flex h-full flex-1 items-center justify-center">
+            <div key={idx} className="relative z-10 flex h-full flex-1 items-center justify-center">
               <span
                 style={{ height: `${heightPct}%` }}
                 className={`w-full rounded-full transition-colors duration-75 ${
-                  isPlayed
-                    ? 'bg-gradient-to-t from-[#FF5D0A] to-[#FF944D]'
-                    : isInHoverRange
-                      ? 'bg-[#FF5D0A]/45'
-                      : 'bg-white/20'
+                  isInLoop
+                    ? isPlayed
+                      ? 'bg-gradient-to-t from-[#FF5D0A] to-[#FFC078]'
+                      : 'bg-[#FF5D0A]/75'
+                    : isPlayed
+                      ? 'bg-gradient-to-t from-[#FF5D0A] to-[#FF944D]'
+                      : isInHoverRange
+                        ? 'bg-[#FF5D0A]/45'
+                        : 'bg-white/20'
                 }`}
               />
             </div>
