@@ -145,7 +145,6 @@ const VaultView: React.FC = () => {
     { id: 'tracks', label: t('vault.modeTracks'), count: tracks.length, icon: <Music className="h-3.5 w-3.5" /> },
     { id: 'playlists', label: t('vault.modePlaylists'), count: playlists.length, icon: <ListMusic className="h-3.5 w-3.5" /> },
     { id: 'mixes', label: t('vault.modeMixes'), icon: <Sparkles className="h-3.5 w-3.5" /> },
-    { id: 'online', label: t('vault.modeOnline'), icon: <Globe className="h-3.5 w-3.5" /> },
   ];
 
   return (
@@ -303,10 +302,8 @@ const VaultView: React.FC = () => {
         )}
       </div>
 
-      {/* Vault Body: Online | Playlists | Smart Mixes | Track Rows */}
-      {vaultMode === 'online' ? (
-        <OnlineMusicSearchPanel />
-      ) : vaultMode === 'playlists' ? (
+      {/* Vault Body: Playlists | Smart Mixes | Track Rows */}
+      {vaultMode === 'playlists' ? (
         <div className="rounded-[26px] border border-black/[0.04] bg-white p-5 shadow-[0_2px_14px_rgba(0,0,0,0.03)]">
           <VaultPlaylistsPanel />
         </div>

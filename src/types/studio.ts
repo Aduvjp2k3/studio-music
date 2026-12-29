@@ -20,7 +20,7 @@ export type MediaKind = 'audio' | 'video';
 
 export type DownloadFormat = 'audio' | 'video';
 
-export type VaultMode = 'tracks' | 'playlists' | 'mixes' | 'online';
+export type VaultMode = 'tracks' | 'playlists' | 'mixes';
 
 export type OnlineSearchProvider = 'audius' | 'itunes';
 

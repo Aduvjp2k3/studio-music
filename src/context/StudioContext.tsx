@@ -2336,14 +2336,9 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       if (typeof initialQuery === 'string' && initialQuery.trim()) {
         setOnlineSearchQuery(initialQuery.trim());
       }
-      setVaultMode('online');
-      if (typeof window !== 'undefined' && window.innerWidth < 1024) {
-        setActiveTab('downloader');
-      } else if (activeTab !== 'deck' && activeTab !== 'downloader') {
-        setActiveTab('deck');
-      }
+      setActiveTab('downloader');
     },
-    [activeTab],
+    [],
   );
 
   // Share -> YOUR MUSIC Android Intent handler (auto-extracts URL from TikTok/YouTube share text!)
