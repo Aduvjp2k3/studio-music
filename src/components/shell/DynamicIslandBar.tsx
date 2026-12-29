@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   Bell,
@@ -140,7 +141,7 @@ export const DynamicIslandBar: React.FC = () => {
   }
 
   return (
-    <div className="relative z-40 flex w-full items-center justify-between gap-2.5 lg:hidden">
+    <div className="relative z-50 flex w-full items-center justify-between gap-2.5 lg:hidden">
       {/* Hidden Multi-File Audio Picker for 1-Tap Upload inside Dynamic Island */}
       <input
         ref={fileInputRef}
@@ -384,31 +385,33 @@ export const DynamicIslandBar: React.FC = () => {
         </AnimatePresence>
       </div>
 
-      {/* Expanded Interactive Spring-Morphing Dynamic Island Card */}
-      <AnimatePresence>
-        {expanded && (
-          <>
-            {/* Tap-to-close dim backdrop */}
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              transition={{ duration: 0.18 }}
-              onClick={() => setExpanded(false)}
-              className="fixed inset-0 z-[70] bg-black/45 backdrop-blur-[3px]"
-            />
+      {/* Expanded Interactive Spring-Morphing Dynamic Island Card (portaled to body so no page header can bleed through) */}
+      {typeof document !== 'undefined' &&
+        createPortal(
+          <AnimatePresence>
+            {expanded && (
+              <>
+                {/* Tap-to-close dim backdrop */}
+                <motion.div
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: 1 }}
+                  exit={{ opacity: 0 }}
+                  transition={{ duration: 0.18 }}
+                  onClick={() => setExpanded(false)}
+                  className="fixed inset-0 z-[85] bg-black/55 backdrop-blur-[4px]"
+                />
 
-            {/* Floating Anodized Dark Dynamic Island Sheet */}
-            <motion.div
-              role="dialog"
-              aria-modal="true"
-              aria-label="Expanded Dynamic Island Controls"
-              initial={{ opacity: 0, y: -14, scale: 0.86 }}
-              animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={{ opacity: 0, y: -12, scale: 0.88 }}
-              transition={{ type: 'spring', stiffness: 430, damping: 30 }}
-              className="fixed inset-x-3 top-[calc(env(safe-area-inset-top,0px)+12px)] z-[75] mx-auto max-w-[440px] origin-top rounded-[30px] border border-white/12 bg-[#0A0A0B]/98 p-4 text-white shadow-[0_24px_60px_rgba(0,0,0,0.52)] backdrop-blur-2xl"
-            >
+                {/* Floating Anodized Dark Dynamic Island Sheet */}
+                <motion.div
+                  role="dialog"
+                  aria-modal="true"
+                  aria-label="Expanded Dynamic Island Controls"
+                  initial={{ opacity: 0, y: -14, scale: 0.86 }}
+                  animate={{ opacity: 1, y: 0, scale: 1 }}
+                  exit={{ opacity: 0, y: -12, scale: 0.88 }}
+                  transition={{ type: 'spring', stiffness: 430, damping: 30 }}
+                  className="fixed inset-x-3 top-[calc(env(safe-area-inset-top,0px)+12px)] z-[90] mx-auto max-w-[440px] origin-top rounded-[30px] border border-white/12 bg-[#0A0A0B]/98 p-4 text-white shadow-[0_24px_60px_rgba(0,0,0,0.6)] backdrop-blur-2xl"
+                >
               {/* Active Download Live Progress Strip */}
               {activeJob && (
                 <div className="mb-3 rounded-2xl border border-[#FF5D0A]/30 bg-[#FF5D0A]/10 p-3">
@@ -659,10 +662,12 @@ export const DynamicIslandBar: React.FC = () => {
                   <span>{t('island.close')}</span>
                 </button>
               </div>
-            </motion.div>
-          </>
-        )}
-      </AnimatePresence>
+              </motion.div>
+            </>
+          )}
+        </AnimatePresence>,
+        document.body,
+      )}
     </div>
   );
 };

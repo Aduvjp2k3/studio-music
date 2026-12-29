@@ -1536,7 +1536,7 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       setBackendHealth(nextHealth);
 
       // Per-browser privacy on shared Railway cloud backend: do NOT import other visitors' /api/tracks!
-      if (!isCloudDefault) {
+      if (nextHealth.ok && !isCloudDefault) {
         const tracksRes = await fetch(resolveApiUrl('/api/tracks', apiBase), { cache: 'no-store' });
         if (tracksRes.ok) {
           const tracksJson = (await tracksRes.json()) as { tracks?: BackendTrackPayload[] };

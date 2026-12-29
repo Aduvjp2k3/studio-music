@@ -88,7 +88,7 @@ export const StudioHeader: React.FC = () => {
   return (
     <>
       {/* Ultra-compact Mobile Top Bar (< lg only; desktop lg+ uses TopScheduleBar) */}
-      <header className="relative z-40 flex h-[48px] w-full items-center justify-between gap-2.5 lg:hidden">
+      <header className="relative z-30 flex h-[48px] w-full items-center justify-between gap-2.5 lg:hidden">
         {/* Left: YOUR MUSIC Wordmark with Real-Time Spinning Vinyl O */}
         <button
           type="button"

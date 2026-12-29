@@ -105,7 +105,7 @@ export const TopScheduleBar: React.FC = () => {
   };
 
   return (
-    <header className="relative z-40 w-full">
+    <header className="relative z-50 w-full">
       {/* Mobile & Tablet (< lg): Interactive Spring-Morphing Dynamic Island Bar */}
       <DynamicIslandBar />
 
