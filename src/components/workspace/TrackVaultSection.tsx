@@ -117,6 +117,7 @@ export const TrackVaultSection: React.FC = () => {
   const uploadInputRef = useRef<HTMLInputElement>(null);
   const longPressTimerRef = useRef<number | null>(null);
   const longPressFiredRef = useRef(false);
+  const touchStartRef = useRef<{ x: number; y: number } | null>(null);
 
   useEffect(() => {
     if (!confirmDeleteId) return;
@@ -132,7 +133,17 @@ export const TrackVaultSection: React.FC = () => {
       window.clearTimeout(longPressTimerRef.current);
       longPressTimerRef.current = null;
     }
+    touchStartRef.current = null;
   };
+
+  useEffect(() => {
+    const onScroll = () => clearLongPress();
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => {
+      window.removeEventListener('scroll', onScroll);
+      clearLongPress();
+    };
+  }, []);
 
   // Touch long-press (~450ms) opens the same track context menu as right-click
   const beginLongPress = (trackId: string, e: React.PointerEvent) => {
@@ -141,9 +152,11 @@ export const TrackVaultSection: React.FC = () => {
     longPressFiredRef.current = false;
     const clientX = e.clientX;
     const clientY = e.clientY;
+    touchStartRef.current = { x: clientX, y: clientY };
     longPressTimerRef.current = window.setTimeout(() => {
       longPressFiredRef.current = true;
       longPressTimerRef.current = null;
+      touchStartRef.current = null;
       if (typeof navigator.vibrate === 'function') navigator.vibrate(12);
       const synthetic = {
         preventDefault: () => undefined,
@@ -184,7 +197,7 @@ export const TrackVaultSection: React.FC = () => {
   return (
     <section
       aria-label="Personal track vault"
-      className={`flex min-h-0 flex-1 flex-col overflow-hidden rounded-[26px] border p-3.5 transition-colors sm:p-4 ${
+      className={`flex flex-col overflow-visible rounded-[26px] border p-3.5 transition-colors sm:p-4 lg:min-h-0 lg:flex-1 lg:overflow-hidden ${
         isBlack
           ? 'border-white/[0.08] bg-[#111114] shadow-[0_8px_28px_rgba(0,0,0,0.45)]'
           : 'border-black/[0.04] bg-white shadow-[0_2px_14px_rgba(17,17,18,0.035)]'
@@ -465,8 +478,8 @@ export const TrackVaultSection: React.FC = () => {
         className="hidden"
       />
 
-      {/* Scrollable Track Rows (natural page scroll on < lg; internal scroll on lg+) */}
-      <div className="studio-scroll-light -mx-1.5 min-h-0 flex-1 space-y-1.5 px-1.5 pt-2.5 lg:overflow-y-auto">
+      {/* Scrollable Track Rows (single-layer native document scroll on < lg; internal scroll on lg+) */}
+      <div className="-mx-1.5 space-y-1.5 overflow-visible px-1.5 pt-2.5 lg:min-h-0 lg:flex-1 lg:overflow-y-auto lg:[scrollbar-width:thin]">
         {filteredTracks.length === 0 ? (
           tracks.length === 0 ? (
             <div
@@ -585,7 +598,12 @@ export const TrackVaultSection: React.FC = () => {
                 onPointerLeave={clearLongPress}
                 onPointerCancel={clearLongPress}
                 onPointerMove={(e) => {
-                  if (e.pointerType !== 'mouse' && Math.abs(e.movementY) + Math.abs(e.movementX) > 6) {
+                  const start = touchStartRef.current;
+                  if (
+                    e.pointerType !== 'mouse' &&
+                    start &&
+                    Math.hypot(e.clientX - start.x, e.clientY - start.y) > 8
+                  ) {
                     clearLongPress();
                   }
                 }}
@@ -596,7 +614,7 @@ export const TrackVaultSection: React.FC = () => {
                   }
                 }}
                 aria-label={`${isSpinning ? 'Pause' : 'Play'} ${track.title} by ${track.artist}`}
-                className={`group flex cursor-pointer touch-pan-y items-center gap-2 rounded-[17px] p-2 transition-all duration-150 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#FF5D0A] sm:gap-2.5 ${
+                className={`group flex cursor-pointer select-none touch-pan-y items-center gap-2 rounded-[17px] p-2 transition-all duration-150 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#FF5D0A] sm:gap-2.5 ${
                   isCurrent
                     ? isBlack
                       ? 'bg-[#FF5D0A]/12 ring-1 ring-[#FF5D0A]/40 shadow-[0_4px_16px_rgba(255,93,10,0.14)]'

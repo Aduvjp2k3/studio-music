@@ -72,6 +72,37 @@ const MIME_TO_IMAGE_EXT = {
 };
 
 let cachedCapabilities = null;
+let cachedCookiePath = undefined;
+
+async function resolveYoutubeCookiesPath() {
+  if (cachedCookiePath !== undefined) {
+    return cachedCookiePath;
+  }
+
+  const rawB64 = typeof process.env.YOUTUBE_COOKIES_BASE64 === 'string'
+    ? process.env.YOUTUBE_COOKIES_BASE64.trim()
+    : '';
+  if (!rawB64) {
+    cachedCookiePath = null;
+    return null;
+  }
+
+  try {
+    const decoded = Buffer.from(rawB64, 'base64').toString('utf8');
+    if (!decoded.trim()) {
+      cachedCookiePath = null;
+      return null;
+    }
+    const cookiePath = path.join(os.tmpdir(), 'your-music-yt-cookies.txt');
+    await fsp.writeFile(cookiePath, decoded, { encoding: 'utf8', mode: 0o600 });
+    cachedCookiePath = cookiePath;
+    return cookiePath;
+  } catch (err) {
+    console.warn('[downloader] Failed to decode YOUTUBE_COOKIES_BASE64:', err?.message || err);
+    cachedCookiePath = null;
+    return null;
+  }
+}
 
 // In-process semaphore/queue limiting active yt-dlp / download jobs to prevent OOM
 let activeDownloadJobs = 0;
@@ -311,6 +342,17 @@ export function validateAndNormalizeUrl(rawUrl) {
   }
   if (!parsed.hostname) {
     return { ok: false, error: 'URL must include a valid hostname' };
+  }
+
+  // Normalize music.youtube.com/watch?v=<id>&list=... to canonical single-track watch URL
+  if (
+    parsed.hostname.toLowerCase() === 'music.youtube.com' &&
+    parsed.pathname === '/watch'
+  ) {
+    const videoId = parsed.searchParams.get('v')?.trim();
+    if (videoId) {
+      parsed = new URL(`https://www.youtube.com/watch?v=${encodeURIComponent(videoId)}`);
+    }
   }
 
   return { ok: true, url: parsed.toString(), parsed };
@@ -786,7 +828,7 @@ async function cleanupPrefixFiles(prefix, keepNames = new Set()) {
   }
 }
 
-function buildYtDlpArgs({ caps, outputTemplate, url, extractMp3 }) {
+function buildYtDlpArgs({ caps, outputTemplate, url, extractMp3, cookiePath }) {
   const args = [
     ...caps.ytDlpRunner.prefixArgs,
     '--no-playlist',
@@ -801,6 +843,10 @@ function buildYtDlpArgs({ caps, outputTemplate, url, extractMp3 }) {
     '-o',
     outputTemplate,
   ];
+
+  if (cookiePath) {
+    args.push('--cookies', cookiePath);
+  }
 
   if (extractMp3 && caps.ffmpeg) {
     if (caps.ffmpegDir) {
@@ -918,6 +964,15 @@ function executeYtDlpSpawn({ runner, args, onProgress }) {
           .map((l) => l.trim())
           .filter((l) => /^ERROR:/i.test(l))
           .pop();
+        const combinedErr = `${errorLine || ''}\n${stderrTail}`;
+        if (/Sign in to confirm you['’]?re not a bot/i.test(combinedErr)) {
+          reject(
+            new Error(
+              'YouTube blocked this cloud server IP with a sign-in check. Use the Android APK (on-device downloader), run npm run server locally, or set YOUTUBE_COOKIES_BASE64 in Railway Variables.',
+            ),
+          );
+          return;
+        }
         reject(new Error(errorLine || `yt-dlp exited with code ${code}`));
       }
     });
@@ -925,7 +980,7 @@ function executeYtDlpSpawn({ runner, args, onProgress }) {
 }
 
 function isUnrecoverableSourceError(message) {
-  return /Video unavailable|Private video|This video is unavailable|Unsupported URL|HTTP Error 404|Sign in to confirm/i.test(
+  return /Video unavailable|Private video|This video is unavailable|Unsupported URL|HTTP Error 404|Sign in to confirm|YouTube blocked this cloud server IP/i.test(
     String(message || ''),
   );
 }
@@ -939,12 +994,14 @@ export async function downloadWithYtDlp({ id, url, onProgress }) {
   await fsp.mkdir(DOWNLOADS_DIR, { recursive: true });
   onProgress?.({ status: 'fetching', progress: 6, stage: 'Resolving media stream with yt-dlp...' });
 
+  const cookiePath = await resolveYoutubeCookiesPath();
   const outputTemplate = path.join(DOWNLOADS_DIR, `${id}.%(ext)s`);
   const primaryArgs = buildYtDlpArgs({
     caps,
     outputTemplate,
     url,
     extractMp3: caps.ffmpeg,
+    cookiePath,
   });
 
   try {
@@ -970,6 +1027,7 @@ export async function downloadWithYtDlp({ id, url, onProgress }) {
       outputTemplate,
       url,
       extractMp3: false,
+      cookiePath,
     });
 
     try {
