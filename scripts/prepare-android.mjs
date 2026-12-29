@@ -29,6 +29,7 @@ function patchAndroidManifest() {
   const requiredPermissions = [
     ['android.permission.INTERNET', '    <uses-permission android:name="android.permission.INTERNET" />'],
     ['android.permission.READ_MEDIA_AUDIO', '    <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />'],
+    ['android.permission.READ_MEDIA_VIDEO', '    <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />'],
     [
       'android.permission.READ_EXTERNAL_STORAGE',
       '    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />',
@@ -919,17 +920,18 @@ public class NativeDownloaderPlugin extends Plugin {
         }
     }
 
-    private void exportToPublicMusic(File audioFile, String title, String artist, String mimeType) {
-        if (Build.VERSION.SDK_INT < 29 || audioFile == null || !audioFile.exists()) return;
+    private void exportToPublicMedia(File mediaFile, String title, String artist, String mimeType, boolean isVideo) {
+        if (Build.VERSION.SDK_INT < 29 || mediaFile == null || !mediaFile.exists()) return;
         try {
-            String ext = ".mp3";
-            String lowerName = audioFile.getName().toLowerCase(Locale.ROOT);
+            String ext = isVideo ? ".mp4" : ".mp3";
+            String lowerName = mediaFile.getName().toLowerCase(Locale.ROOT);
             if (lowerName.endsWith(".m4a")) ext = ".m4a";
             else if (lowerName.endsWith(".webm")) ext = ".webm";
             else if (lowerName.endsWith(".opus")) ext = ".opus";
             else if (lowerName.endsWith(".ogg")) ext = ".ogg";
             else if (lowerName.endsWith(".wav")) ext = ".wav";
             else if (lowerName.endsWith(".mp4")) ext = ".mp4";
+            else if (lowerName.endsWith(".mkv")) ext = ".mkv";
 
             String safeName = title.replaceAll("[\\\\\\\\/:*?\\"<>|]", "").trim();
             if (safeName.isEmpty()) safeName = "YOUR_MUSIC_" + System.currentTimeMillis();
@@ -937,20 +939,31 @@ public class NativeDownloaderPlugin extends Plugin {
                 safeName = safeName + ext;
             }
 
-            ContentValues values = new ContentValues();
-            values.put(MediaStore.Audio.Media.DISPLAY_NAME, safeName);
-            values.put(MediaStore.Audio.Media.TITLE, title);
-            values.put(MediaStore.Audio.Media.ARTIST, artist);
-            values.put(MediaStore.Audio.Media.MIME_TYPE, (mimeType != null && !mimeType.isEmpty()) ? mimeType : "audio/mpeg");
-            values.put(MediaStore.Audio.Media.RELATIVE_PATH, Environment.DIRECTORY_MUSIC + "/YOUR MUSIC");
-            values.put(MediaStore.Audio.Media.IS_MUSIC, 1);
-            values.put(MediaStore.Audio.Media.IS_PENDING, 1);
-
             ContentResolver resolver = getContext().getContentResolver();
-            Uri uri = resolver.insert(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, values);
+            Uri uri;
+            if (isVideo) {
+                ContentValues values = new ContentValues();
+                values.put(MediaStore.Video.Media.DISPLAY_NAME, safeName);
+                values.put(MediaStore.Video.Media.TITLE, title);
+                values.put(MediaStore.Video.Media.ARTIST, artist);
+                values.put(MediaStore.Video.Media.MIME_TYPE, (mimeType != null && !mimeType.isEmpty()) ? mimeType : "video/mp4");
+                values.put(MediaStore.Video.Media.RELATIVE_PATH, Environment.DIRECTORY_MOVIES + "/YOUR MUSIC");
+                values.put(MediaStore.Video.Media.IS_PENDING, 1);
+                uri = resolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values);
+            } else {
+                ContentValues values = new ContentValues();
+                values.put(MediaStore.Audio.Media.DISPLAY_NAME, safeName);
+                values.put(MediaStore.Audio.Media.TITLE, title);
+                values.put(MediaStore.Audio.Media.ARTIST, artist);
+                values.put(MediaStore.Audio.Media.MIME_TYPE, (mimeType != null && !mimeType.isEmpty()) ? mimeType : "audio/mpeg");
+                values.put(MediaStore.Audio.Media.RELATIVE_PATH, Environment.DIRECTORY_MUSIC + "/YOUR MUSIC");
+                values.put(MediaStore.Audio.Media.IS_MUSIC, 1);
+                values.put(MediaStore.Audio.Media.IS_PENDING, 1);
+                uri = resolver.insert(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, values);
+            }
             if (uri == null) return;
 
-            try (FileInputStream in = new FileInputStream(audioFile);
+            try (FileInputStream in = new FileInputStream(mediaFile);
                  OutputStream out = resolver.openOutputStream(uri)) {
                 if (out != null) {
                     byte[] buf = new byte[16384];
@@ -963,7 +976,7 @@ public class NativeDownloaderPlugin extends Plugin {
             }
 
             ContentValues ready = new ContentValues();
-            ready.put(MediaStore.Audio.Media.IS_PENDING, 0);
+            ready.put(isVideo ? MediaStore.Video.Media.IS_PENDING : MediaStore.Audio.Media.IS_PENDING, 0);
             resolver.update(uri, ready, null, null);
         } catch (Exception ignored) {
         }
@@ -976,9 +989,10 @@ public class NativeDownloaderPlugin extends Plugin {
         String sourceType,
         String sourceUrl,
         int duration,
-        File audioFile,
+        File mediaFile,
         String coverPath,
-        String mimeType
+        String mimeType,
+        boolean isVideo
     ) {
         SimpleDateFormat isoFormat = new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US);
         isoFormat.setTimeZone(TimeZone.getTimeZone("UTC"));
@@ -990,10 +1004,11 @@ public class NativeDownloaderPlugin extends Plugin {
         track.put("sourceType", sourceType);
         track.put("sourceUrl", sourceUrl);
         track.put("duration", Math.max(1, duration));
-        track.put("sizeBytes", audioFile.length());
-        track.put("path", audioFile.getAbsolutePath());
+        track.put("sizeBytes", mediaFile.length());
+        track.put("path", mediaFile.getAbsolutePath());
         track.put("coverPath", coverPath != null ? coverPath : "");
         track.put("mimeType", mimeType);
+        track.put("mediaKind", isVideo ? "video" : "audio");
         track.put("createdAt", isoFormat.format(new Date()));
 
         JSObject result = new JSObject();
@@ -1002,38 +1017,50 @@ public class NativeDownloaderPlugin extends Plugin {
     }
 
     /**
-     * Layer A: Fast native TikTok audio extraction via TikWM JSON API (zero ffprobe, < 1.5s).
+     * Layer A: Fast native TikTok audio/video extraction via TikWM JSON API (zero ffprobe, < 1.5s).
      * Returns null on any failure so execution falls through cleanly to Layer B (yt-dlp).
      */
-    private JSObject tryDownloadTikTokDirect(String url, String jobId, String safeId, File musicDir) {
+    private JSObject tryDownloadTikTokDirect(String url, String jobId, String safeId, File musicDir, boolean wantVideo) {
         try {
-            emitProgress(jobId, "fetching", 15, "Resolving TikTok audio track...");
-            String apiUrl = "https://www.tikwm.com/api/?url=" + URLEncoder.encode(url, "UTF-8");
+            emitProgress(jobId, "fetching", 15, wantVideo ? "Resolving TikTok video edit..." : "Resolving TikTok audio track...");
+            String apiUrl = "https://www.tikwm.com/api/?url=" + URLEncoder.encode(url, "UTF-8") + (wantVideo ? "&hd=1" : "");
             String body = httpGetString(apiUrl);
             JSONObject root = new JSONObject(body);
             JSONObject data = root.optJSONObject("data");
             if (data == null) return null;
 
             JSONObject musicInfo = data.optJSONObject("music_info");
-            String audioUrl = data.optString("music", "").trim();
-            if (audioUrl.isEmpty() && musicInfo != null) {
-                audioUrl = musicInfo.optString("play", "").trim();
+            String mediaUrl = "";
+            if (wantVideo) {
+                mediaUrl = data.optString("hdplay", "").trim();
+                if (mediaUrl.isEmpty()) mediaUrl = data.optString("play", "").trim();
+                if (mediaUrl.isEmpty()) mediaUrl = data.optString("wmplay", "").trim();
+            } else {
+                mediaUrl = data.optString("music", "").trim();
+                if (mediaUrl.isEmpty() && musicInfo != null) {
+                    mediaUrl = musicInfo.optString("play", "").trim();
+                }
+                if (mediaUrl.isEmpty()) {
+                    mediaUrl = data.optString("play", "").trim();
+                }
             }
-            if (audioUrl.isEmpty()) {
-                audioUrl = data.optString("play", "").trim();
-            }
-            if (audioUrl.isEmpty() || !audioUrl.startsWith("http")) {
+            if (mediaUrl.isEmpty() || !mediaUrl.startsWith("http")) {
                 return null;
             }
 
             String title = "";
-            if (musicInfo != null) title = musicInfo.optString("title", "").trim();
-            if (title.isEmpty()) title = data.optString("title", "").trim();
-            if (title.isEmpty()) title = "TikTok Audio";
+            if (wantVideo) {
+                title = data.optString("title", "").trim();
+                if (title.isEmpty() && musicInfo != null) title = musicInfo.optString("title", "").trim();
+            } else {
+                if (musicInfo != null) title = musicInfo.optString("title", "").trim();
+                if (title.isEmpty()) title = data.optString("title", "").trim();
+            }
+            if (title.isEmpty()) title = wantVideo ? "TikTok Video Edit" : "TikTok Audio";
             if (title.length() > 90) title = title.substring(0, 87) + "...";
 
             String artist = "";
-            if (musicInfo != null) artist = musicInfo.optString("author", "").trim();
+            if (!wantVideo && musicInfo != null) artist = musicInfo.optString("author", "").trim();
             if (artist.isEmpty()) {
                 JSONObject authorObj = data.optJSONObject("author");
                 if (authorObj != null) {
@@ -1041,19 +1068,22 @@ public class NativeDownloaderPlugin extends Plugin {
                     if (artist.isEmpty()) artist = authorObj.optString("unique_id", "").trim();
                 }
             }
+            if (artist.isEmpty() && musicInfo != null) artist = musicInfo.optString("author", "").trim();
             if (artist.isEmpty()) artist = "TikTok Creator";
 
-            int duration = 0;
-            if (musicInfo != null) duration = musicInfo.optInt("duration", 0);
-            if (duration <= 0) duration = data.optInt("duration", 30);
+            int duration = data.optInt("duration", 0);
+            if (duration <= 0 && musicInfo != null) duration = musicInfo.optInt("duration", 30);
+            if (duration <= 0) duration = 30;
 
-            String coverUrl = "";
-            if (musicInfo != null) coverUrl = musicInfo.optString("cover", "").trim();
+            String coverUrl = data.optString("origin_cover", "").trim();
             if (coverUrl.isEmpty()) coverUrl = data.optString("cover", "").trim();
+            if (coverUrl.isEmpty() && musicInfo != null) coverUrl = musicInfo.optString("cover", "").trim();
 
-            File outAudio = new File(musicDir, safeId + ".mp3");
-            String ct = streamUrlToFile(audioUrl, outAudio, jobId, true);
-            String mimeType = (ct != null && ct.toLowerCase(Locale.ROOT).contains("mp4")) ? "audio/mp4" : "audio/mpeg";
+            File outFile = new File(musicDir, safeId + (wantVideo ? ".mp4" : ".mp3"));
+            String ct = streamUrlToFile(mediaUrl, outFile, jobId, true);
+            String mimeType = wantVideo
+                ? "video/mp4"
+                : ((ct != null && ct.toLowerCase(Locale.ROOT).contains("mp4")) ? "audio/mp4" : "audio/mpeg");
 
             String coverPath = "";
             if (!coverUrl.isEmpty() && coverUrl.startsWith("http")) {
@@ -1067,16 +1097,18 @@ public class NativeDownloaderPlugin extends Plugin {
                 }
             }
 
-            emitProgress(jobId, "converting", 96, "Saving TikTok MP3 to Your Vault...");
-            exportToPublicMusic(outAudio, title, artist, mimeType);
-            return buildTrackResult(safeId, title, artist, "tiktok", url, duration, outAudio, coverPath, mimeType);
+            emitProgress(jobId, "converting", 96, wantVideo ? "Saving TikTok MP4 to Your Vault..." : "Saving TikTok MP3 to Your Vault...");
+            exportToPublicMedia(outFile, title, artist, mimeType, wantVideo);
+            return buildTrackResult(safeId, title, artist, "tiktok", url, duration, outFile, coverPath, mimeType, wantVideo);
         } catch (Exception ignored) {
             return null;
         }
     }
 
-    private File findExtractedAudioFile(File musicDir, String safeId) {
-        String[] exts = new String[] { ".mp3", ".m4a", ".webm", ".opus", ".ogg", ".wav", ".aac", ".mp4" };
+    private File findExtractedMediaFile(File musicDir, String safeId, boolean wantVideo) {
+        String[] exts = wantVideo
+            ? new String[] { ".mp4", ".webm", ".mkv", ".mov", ".m4v" }
+            : new String[] { ".mp3", ".m4a", ".webm", ".opus", ".ogg", ".wav", ".aac", ".mp4" };
         for (String ext : exts) {
             File candidate = new File(musicDir, safeId + ext);
             if (candidate.exists() && candidate.length() > 1024L) {
@@ -1086,16 +1118,18 @@ public class NativeDownloaderPlugin extends Plugin {
         return null;
     }
 
-    private String mimeTypeForFile(File file) {
+    private String mimeTypeForFile(File file, boolean wantVideo) {
         String n = file.getName().toLowerCase(Locale.ROOT);
+        if (n.endsWith(".mp4") || n.endsWith(".m4v")) return "video/mp4";
+        if (n.endsWith(".mov")) return "video/quicktime";
+        if (n.endsWith(".mkv")) return "video/x-matroska";
+        if (n.endsWith(".webm")) return wantVideo ? "video/webm" : "audio/webm";
         if (n.endsWith(".mp3")) return "audio/mpeg";
         if (n.endsWith(".m4a")) return "audio/mp4";
-        if (n.endsWith(".mp4")) return "video/mp4";
-        if (n.endsWith(".webm")) return "audio/webm";
         if (n.endsWith(".opus") || n.endsWith(".ogg")) return "audio/ogg";
         if (n.endsWith(".wav")) return "audio/wav";
         if (n.endsWith(".aac")) return "audio/aac";
-        return "audio/mpeg";
+        return wantVideo ? "video/mp4" : "audio/mpeg";
     }
 
     @PluginMethod
@@ -1147,6 +1181,8 @@ public class NativeDownloaderPlugin extends Plugin {
         String url = call.getString("url");
         String jobId = call.getString("jobId", "dl_" + System.currentTimeMillis());
         String quality = call.getString("quality", "320");
+        String format = call.getString("format", "audio");
+        boolean wantVideo = "video".equalsIgnoreCase(format);
 
         if (url == null || (!url.startsWith("http://") && !url.startsWith("https://"))) {
             call.reject("Please provide a valid http(s) URL");
@@ -1158,9 +1194,9 @@ public class NativeDownloaderPlugin extends Plugin {
                 File musicDir = getMusicDir();
                 String safeId = sanitizeId(jobId);
 
-                // Layer A: Fast native TikTok direct audio extraction (zero ffprobe!)
+                // Layer A: Fast native TikTok direct audio/video extraction (zero ffprobe!)
                 if (isTikTokUrl(url)) {
-                    JSObject tikTokResult = tryDownloadTikTokDirect(url, jobId, safeId, musicDir);
+                    JSObject tikTokResult = tryDownloadTikTokDirect(url, jobId, safeId, musicDir, wantVideo);
                     if (tikTokResult != null) {
                         call.resolve(tikTokResult);
                         return;
@@ -1182,7 +1218,7 @@ public class NativeDownloaderPlugin extends Plugin {
                     public Unit invoke(Float progress, Long etaInSeconds, String line) {
                         long now = System.currentTimeMillis();
                         String safeLine = line != null ? line : "";
-                        boolean isConverting = safeLine.contains("[ExtractAudio]") || safeLine.contains("[ffmpeg]");
+                        boolean isConverting = safeLine.contains("[ExtractAudio]") || safeLine.contains("[Merger]") || safeLine.contains("[ffmpeg]");
 
                         if (!isConverting && now - lastEmitMs.get() < 260L) {
                             return Unit.INSTANCE;
@@ -1190,11 +1226,11 @@ public class NativeDownloaderPlugin extends Plugin {
                         lastEmitMs.set(now);
 
                         if (isConverting) {
-                            emitProgress(jobId, "converting", 90, "Finalizing audio on device...");
+                            emitProgress(jobId, "converting", 90, wantVideo ? "Finalizing MP4 video on device..." : "Finalizing audio on device...");
                         } else {
                             float p = progress != null ? progress : -1f;
                             int pct = p >= 0f ? Math.max(12, Math.min(86, Math.round(p * 0.85f))) : 18;
-                            emitProgress(jobId, "fetching", pct, p >= 0f ? ("Downloading " + Math.round(p) + "%...") : "Fetching audio stream...");
+                            emitProgress(jobId, "fetching", pct, p >= 0f ? ("Downloading " + Math.round(p) + "%...") : (wantVideo ? "Fetching video stream..." : "Fetching audio stream..."));
                         }
                         return Unit.INSTANCE;
                     }
@@ -1203,15 +1239,20 @@ public class NativeDownloaderPlugin extends Plugin {
                 Exception attempt1Error = null;
                 YoutubeDLResponse response = null;
 
-                // Attempt 1: MP3 extraction (clean flags, no unnecessary ffprobe postprocessors)
+                // Attempt 1: MP4 video edit or MP3 audio extraction
                 try {
                     YoutubeDLRequest req1 = new YoutubeDLRequest(url);
                     req1.addOption("--no-playlist");
                     req1.addOption("--no-update");
                     req1.addOption("--no-mtime");
-                    req1.addOption("-x");
-                    req1.addOption("--audio-format", "mp3");
-                    req1.addOption("--audio-quality", audioQuality);
+                    if (wantVideo) {
+                        req1.addOption("-f", "bestvideo[ext=mp4][height<=1080]+bestaudio[ext=m4a]/best[ext=mp4][height<=1080]/best[ext=mp4]/best");
+                        req1.addOption("--merge-output-format", "mp4");
+                    } else {
+                        req1.addOption("-x");
+                        req1.addOption("--audio-format", "mp3");
+                        req1.addOption("--audio-quality", audioQuality);
+                    }
                     req1.addOption("--write-info-json");
                     req1.addOption("--write-thumbnail");
                     req1.addOption("-o", outTemplate);
@@ -1220,13 +1261,15 @@ public class NativeDownloaderPlugin extends Plugin {
                     attempt1Error = ex;
                 }
 
-                // Attempt 2: Automatic ffprobe-free native audio stream fallback (m4a/mp3/webm/opus/mp4)
-                File audioFile = findExtractedAudioFile(musicDir, safeId);
-                if (audioFile == null) {
-                    emitProgress(jobId, "fetching", 35, "Fetching direct native audio stream...");
+                // Attempt 2: Automatic ffprobe-free direct stream fallback
+                File mediaFile = findExtractedMediaFile(musicDir, safeId, wantVideo);
+                if (mediaFile == null) {
+                    emitProgress(jobId, "fetching", 35, wantVideo ? "Fetching direct MP4 stream..." : "Fetching direct native audio stream...");
                     try {
                         YoutubeDLRequest req2 = new YoutubeDLRequest(url);
-                        req2.addOption("-f", "bestaudio[ext=m4a]/bestaudio[ext=mp3]/bestaudio[ext=webm]/bestaudio/best[ext=mp4]/best");
+                        req2.addOption("-f", wantVideo
+                            ? "best[ext=mp4]/best"
+                            : "bestaudio[ext=m4a]/bestaudio[ext=mp3]/bestaudio[ext=webm]/bestaudio/best[ext=mp4]/best");
                         req2.addOption("--no-playlist");
                         req2.addOption("--no-update");
                         req2.addOption("--no-mtime");
@@ -1234,10 +1277,10 @@ public class NativeDownloaderPlugin extends Plugin {
                         req2.addOption("--write-thumbnail");
                         req2.addOption("-o", outTemplate);
                         response = YoutubeDL.getInstance().execute(req2, safeId + "_direct", progressCb);
-                        audioFile = findExtractedAudioFile(musicDir, safeId);
+                        mediaFile = findExtractedMediaFile(musicDir, safeId, wantVideo);
                     } catch (Exception ex2) {
-                        audioFile = findExtractedAudioFile(musicDir, safeId);
-                        if (audioFile == null) {
+                        mediaFile = findExtractedMediaFile(musicDir, safeId, wantVideo);
+                        if (mediaFile == null) {
                             String errMsg = extractCleanError(
                                 ex2.getMessage() != null ? ex2.getMessage()
                                 : (attempt1Error != null ? attempt1Error.getMessage() : "")
@@ -1248,7 +1291,7 @@ public class NativeDownloaderPlugin extends Plugin {
                     }
                 }
 
-                if (audioFile == null) {
+                if (mediaFile == null) {
                     String errOut = response != null && response.getErr() != null ? response.getErr()
                         : (attempt1Error != null ? attempt1Error.getMessage() : "");
                     call.reject(extractCleanError(errOut));
@@ -1256,8 +1299,8 @@ public class NativeDownloaderPlugin extends Plugin {
                 }
 
                 // Parse .info.json metadata if present
-                String title = "Downloaded Track";
-                String artist = "On-Device Audio";
+                String title = wantVideo ? "Downloaded Video Edit" : "Downloaded Track";
+                String artist = wantVideo ? "On-Device Video" : "On-Device Audio";
                 int duration = 180;
                 String extractorKey = "";
 
@@ -1286,7 +1329,7 @@ public class NativeDownloaderPlugin extends Plugin {
                     infoFile.delete();
                 }
 
-                String mimeType = mimeTypeForFile(audioFile);
+                String mimeType = mimeTypeForFile(mediaFile, wantVideo);
 
                 // Locate cover thumbnail (.jpg / .jpeg / .webp / .png)
                 String coverPath = "";
@@ -1299,7 +1342,7 @@ public class NativeDownloaderPlugin extends Plugin {
                     }
                 }
 
-                exportToPublicMusic(audioFile, title, artist, mimeType);
+                exportToPublicMedia(mediaFile, title, artist, mimeType, wantVideo);
                 call.resolve(
                     buildTrackResult(
                         safeId,
@@ -1308,9 +1351,10 @@ public class NativeDownloaderPlugin extends Plugin {
                         detectSourceType(extractorKey, url),
                         url,
                         duration,
-                        audioFile,
+                        mediaFile,
                         coverPath,
-                        mimeType
+                        mimeType,
+                        wantVideo
                     )
                 );
             } catch (Exception ex) {

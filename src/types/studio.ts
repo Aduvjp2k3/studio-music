@@ -13,7 +13,47 @@ export type TrackSourceType =
   | 'upload'
   | 'device';
 
-export type VaultFilter = 'All' | 'MP3s' | 'Favorites';
+export type VaultFilter = 'All' | 'MP3s' | 'Videos' | 'Favorites';
+
+export type MediaKind = 'audio' | 'video';
+
+export type DownloadFormat = 'audio' | 'video';
+
+export type VaultMode = 'tracks' | 'playlists' | 'mixes';
+
+export type SmartMixId = 'recent' | 'most-played' | 'favorites';
+
+export interface UserPlaylist {
+  id: string;
+  name: string;
+  description?: string;
+  trackIds: string[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface QueueEntry {
+  uid: string;
+  trackId: string;
+}
+
+export interface ListeningHistoryEntry {
+  trackId: string;
+  playedAt: string;
+}
+
+export interface ListeningStats {
+  playCounts: Record<string, number>;
+  lastPlayedAt: Record<string, string>;
+  recentHistory: ListeningHistoryEntry[];
+}
+
+export interface PlaybackContextSource {
+  type: 'vault' | 'playlist' | 'smart-mix';
+  id?: string;
+  label: string;
+  trackIds?: string[];
+}
 
 export type RepeatMode = 'off' | 'all' | 'one';
 
@@ -46,8 +86,10 @@ export interface StudioTrack {
   deviceContentUri?: string;
   /** Source folder name on device (e.g. 'Download', 'Music') */
   folder?: string;
-  /** Audio MIME type (e.g. 'audio/mpeg') */
+  /** Audio or Video MIME type (e.g. 'audio/mpeg' or 'video/mp4') */
   mimeType?: string;
+  /** Media kind: audio track or playable video music edit */
+  mediaKind?: MediaKind;
   /** Built-in procedural demo groove preset index (0..3) when audioUrl is absent */
   demoPreset?: number;
   /** Normalized waveform peak array (0.08..1.0) for interactive scrubber */
@@ -64,6 +106,7 @@ export interface BackendTrackPayload {
   sourceType?: 'youtube' | 'soundcloud' | 'tiktok' | 'direct' | 'upload';
   filename?: string;
   mimeType?: string;
+  mediaKind?: MediaKind;
   sizeBytes?: number;
   duration?: number;
   bpm?: number | null;
@@ -77,6 +120,7 @@ export interface BackendTrackPayload {
 export interface DownloadJob {
   id: string;
   url: string;
+  format?: DownloadFormat;
   status: DownloadJobStatus;
   progress: number;
   stage: string;
@@ -188,6 +232,8 @@ export interface StudioSettings {
   apiBaseUrl: string;
   /** UI color theme: Light Studio or Obsidian Black */
   theme: 'light' | 'black';
+  /** Translucent refractive Liquid Glass button styling */
+  liquidGlass: boolean;
   /** UI language: English ('en') or Vietnamese ('vi') */
   language: AppLanguage;
 }

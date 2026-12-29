@@ -1,6 +1,16 @@
 import React, { Suspense, useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Download, Heart, Pause, Play, Trash2, X } from 'lucide-react';
+import {
+  Download,
+  Heart,
+  ListEnd,
+  ListPlus,
+  ListStart,
+  Pause,
+  Play,
+  Trash2,
+  X,
+} from 'lucide-react';
 import { useStudio } from './context/StudioContext';
 import { TopScheduleBar } from './components/shell/TopScheduleBar';
 import { LeftNavRail } from './components/shell/LeftNavRail';
@@ -8,6 +18,7 @@ import { StudioHeader } from './components/shell/StudioHeader';
 import { StudioPlayerDeck } from './components/player/StudioPlayerDeck';
 import { ClipboardDownloaderCard } from './components/workspace/ClipboardDownloaderCard';
 import { TrackVaultSection } from './components/workspace/TrackVaultSection';
+import { AddToPlaylistModal } from './components/workspace/AddToPlaylistModal';
 
 const SecondaryViews = React.lazy(() =>
   import('./components/shell/SecondaryViews').then((m) => ({ default: m.SecondaryViews })),
@@ -29,6 +40,9 @@ export default function App() {
     togglePlay,
     toggleFavorite,
     deleteTrack,
+    playTrackNext,
+    addTrackToQueue,
+    openPlaylistPicker,
     trackContextMenu,
     closeTrackContextMenu,
     t,
@@ -71,8 +85,8 @@ export default function App() {
     if (!trackContextMenu || !menuTrack) return null;
     const vw = typeof window !== 'undefined' ? window.innerWidth : 1440;
     const vh = typeof window !== 'undefined' ? window.innerHeight : 900;
-    const estWidth = 228;
-    const estHeight = menuTrack.downloadUrl ? 236 : 200;
+    const estWidth = 236;
+    const estHeight = menuTrack.downloadUrl ? 348 : 312;
     return {
       left: Math.max(12, Math.min(trackContextMenu.x, vw - estWidth - 12)),
       top: Math.max(12, Math.min(trackContextMenu.y, vh - estHeight - 12)),
@@ -84,12 +98,13 @@ export default function App() {
   );
 
   const isBlackTheme = settings.theme === 'black';
+  const isLiquidGlass = settings.liquidGlass;
 
   return (
     <div
       className={`min-h-[100dvh] w-full transition-colors duration-300 ${
         isBlackTheme ? 'theme-black text-[#F4F4F6]' : 'text-[#111112]'
-      } ${
+      } ${isLiquidGlass ? 'theme-liquid-glass' : ''} ${
         isDeck ? 'lg:h-screen lg:overflow-hidden' : ''
       } ${settings.ambientGlow ? 'studio-canvas' : 'studio-canvas-muted'}`}
     >
@@ -196,6 +211,9 @@ export default function App() {
         </Suspense>
       )}
 
+      {/* Global Add to Playlist Modal */}
+      <AddToPlaylistModal />
+
       {/* Global STUDIO Track Action Menu: Bottom Action Sheet (< sm) | Cursor-Anchored Context Menu (sm+) */}
       <AnimatePresence>
         {menuTrack && isMobileViewport && (
@@ -244,13 +262,13 @@ export default function App() {
                   type="button"
                   onClick={closeTrackContextMenu}
                   aria-label={t('menu.close')}
-                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white/10 text-white/75 transition active:scale-95"
+                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white/10 text-white/75 transition active:scale-95 touch-manipulation"
                 >
                   <X className="h-4 w-4" />
                 </button>
               </div>
 
-              <div className="flex flex-col gap-1.5">
+              <div className="flex flex-col gap-1">
                 <button
                   type="button"
                   role="menuitem"
@@ -262,7 +280,7 @@ export default function App() {
                     }
                     closeTrackContextMenu();
                   }}
-                  className="flex min-h-[46px] w-full items-center gap-3 rounded-2xl px-3.5 text-left text-[14px] font-medium text-white/95 transition hover:bg-white/10 active:bg-white/15"
+                  className="flex min-h-[46px] w-full items-center gap-3 rounded-2xl px-3.5 text-left text-[14px] font-medium text-white/95 transition hover:bg-white/10 active:bg-white/15 touch-manipulation"
                 >
                   {isMenuTrackPlaying ? (
                     <>
@@ -281,10 +299,49 @@ export default function App() {
                   type="button"
                   role="menuitem"
                   onClick={() => {
+                    playTrackNext(menuTrack.id);
+                    closeTrackContextMenu();
+                  }}
+                  className="flex min-h-[46px] w-full items-center gap-3 rounded-2xl px-3.5 text-left text-[14px] font-medium text-white/95 transition hover:bg-white/10 active:bg-white/15 touch-manipulation"
+                >
+                  <ListStart className="h-4 w-4 text-[#FF8547]" />
+                  <span>{t('menu.playNext')}</span>
+                </button>
+
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    addTrackToQueue(menuTrack.id);
+                    closeTrackContextMenu();
+                  }}
+                  className="flex min-h-[46px] w-full items-center gap-3 rounded-2xl px-3.5 text-left text-[14px] font-medium text-white/95 transition hover:bg-white/10 active:bg-white/15 touch-manipulation"
+                >
+                  <ListEnd className="h-4 w-4 text-white/70" />
+                  <span>{t('menu.addToQueue')}</span>
+                </button>
+
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    closeTrackContextMenu();
+                    openPlaylistPicker(menuTrack.id);
+                  }}
+                  className="flex min-h-[46px] w-full items-center gap-3 rounded-2xl px-3.5 text-left text-[14px] font-medium text-white/95 transition hover:bg-white/10 active:bg-white/15 touch-manipulation"
+                >
+                  <ListPlus className="h-4 w-4 text-white/70" />
+                  <span>{t('menu.addToPlaylist')}</span>
+                </button>
+
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
                     void toggleFavorite(menuTrack.id);
                     closeTrackContextMenu();
                   }}
-                  className="flex min-h-[46px] w-full items-center gap-3 rounded-2xl px-3.5 text-left text-[14px] font-medium text-white/95 transition hover:bg-white/10 active:bg-white/15"
+                  className="flex min-h-[46px] w-full items-center gap-3 rounded-2xl px-3.5 text-left text-[14px] font-medium text-white/95 transition hover:bg-white/10 active:bg-white/15 touch-manipulation"
                 >
                   <Heart
                     className={`h-4 w-4 ${
@@ -298,12 +355,16 @@ export default function App() {
                   <a
                     role="menuitem"
                     href={menuTrack.downloadUrl}
-                    download={`${menuTrack.title.replace(/[^\w\s-]/g, '').trim() || 'track'}.mp3`}
+                    download={`${menuTrack.title.replace(/[^\w\s-]/g, '').trim() || 'track'}.${
+                      menuTrack.mediaKind === 'video' ? 'mp4' : 'mp3'
+                    }`}
                     onClick={() => closeTrackContextMenu()}
-                    className="flex min-h-[46px] w-full items-center gap-3 rounded-2xl px-3.5 text-left text-[14px] font-medium text-white/95 transition hover:bg-white/10 active:bg-white/15"
+                    className="flex min-h-[46px] w-full items-center gap-3 rounded-2xl px-3.5 text-left text-[14px] font-medium text-white/95 transition hover:bg-white/10 active:bg-white/15 touch-manipulation"
                   >
                     <Download className="h-4 w-4 text-white/70" />
-                    <span>{t('menu.saveMp3')}</span>
+                    <span>
+                      {menuTrack.mediaKind === 'video' ? t('menu.saveVideo') : t('menu.saveMp3')}
+                    </span>
                   </a>
                 )}
 
@@ -316,7 +377,7 @@ export default function App() {
                     void deleteTrack(menuTrack.id);
                     closeTrackContextMenu();
                   }}
-                  className="flex min-h-[48px] w-full items-center gap-3 rounded-2xl bg-[#FF453A]/10 px-3.5 text-left text-[14px] font-semibold text-[#FF5A4E] transition hover:bg-[#FF453A]/20 active:bg-[#FF453A]/25"
+                  className="flex min-h-[48px] w-full items-center gap-3 rounded-2xl bg-[#FF453A]/10 px-3.5 text-left text-[14px] font-semibold text-[#FF5A4E] transition hover:bg-[#FF453A]/20 active:bg-[#FF453A]/25 touch-manipulation"
                 >
                   <Trash2 className="h-4 w-4 shrink-0" />
                   <span>{t('menu.removeTrack')}</span>
@@ -338,7 +399,7 @@ export default function App() {
             transition={{ duration: 0.12, ease: 'easeOut' }}
             style={{ left: menuPos.left, top: menuPos.top }}
             onContextMenu={(e) => e.preventDefault()}
-            className="fixed z-[80] min-w-[216px] max-w-[244px] rounded-2xl border border-white/10 bg-[#111113]/95 p-1.5 text-white shadow-2xl backdrop-blur-xl"
+            className="fixed z-[80] min-w-[224px] max-w-[252px] rounded-2xl border border-white/10 bg-[#111113]/95 p-1.5 text-white shadow-2xl backdrop-blur-xl"
           >
             {/* Compact Track Header */}
             <div className="mb-1 flex items-center gap-2.5 border-b border-white/10 px-2 py-1.5">
@@ -371,7 +432,7 @@ export default function App() {
                 }
                 closeTrackContextMenu();
               }}
-              className="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-[12.5px] font-medium text-white/90 transition hover:bg-white/10 hover:text-white"
+              className="flex w-full cursor-pointer items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-[12.5px] font-medium text-white/90 transition hover:bg-white/10 hover:text-white"
             >
               {isMenuTrackPlaying ? (
                 <>
@@ -386,6 +447,48 @@ export default function App() {
               )}
             </button>
 
+            {/* Play Next */}
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                playTrackNext(menuTrack.id);
+                closeTrackContextMenu();
+              }}
+              className="flex w-full cursor-pointer items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-[12.5px] font-medium text-white/90 transition hover:bg-white/10 hover:text-white"
+            >
+              <ListStart className="h-3.5 w-3.5 text-[#FF8547]" />
+              <span>{t('menu.playNext')}</span>
+            </button>
+
+            {/* Add to Queue */}
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                addTrackToQueue(menuTrack.id);
+                closeTrackContextMenu();
+              }}
+              className="flex w-full cursor-pointer items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-[12.5px] font-medium text-white/90 transition hover:bg-white/10 hover:text-white"
+            >
+              <ListEnd className="h-3.5 w-3.5 text-white/65" />
+              <span>{t('menu.addToQueue')}</span>
+            </button>
+
+            {/* Add to Playlist */}
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                closeTrackContextMenu();
+                openPlaylistPicker(menuTrack.id);
+              }}
+              className="flex w-full cursor-pointer items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-[12.5px] font-medium text-white/90 transition hover:bg-white/10 hover:text-white"
+            >
+              <ListPlus className="h-3.5 w-3.5 text-white/65" />
+              <span>{t('menu.addToPlaylist')}</span>
+            </button>
+
             {/* Favorite / Remove Favorite */}
             <button
               type="button"
@@ -394,7 +497,7 @@ export default function App() {
                 void toggleFavorite(menuTrack.id);
                 closeTrackContextMenu();
               }}
-              className="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-[12.5px] font-medium text-white/90 transition hover:bg-white/10 hover:text-white"
+              className="flex w-full cursor-pointer items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-[12.5px] font-medium text-white/90 transition hover:bg-white/10 hover:text-white"
             >
               <Heart
                 className={`h-3.5 w-3.5 ${
@@ -404,17 +507,21 @@ export default function App() {
               <span>{menuTrack.favorite ? t('menu.removeFavorite') : t('menu.favorite')}</span>
             </button>
 
-            {/* Save .MP3 (when track has a downloadable URL) */}
+            {/* Save .MP3 / .MP4 (when track has a downloadable URL) */}
             {menuTrack.downloadUrl && (
               <a
                 role="menuitem"
                 href={menuTrack.downloadUrl}
-                download={`${menuTrack.title.replace(/[^\w\s-]/g, '').trim() || 'track'}.mp3`}
+                download={`${menuTrack.title.replace(/[^\w\s-]/g, '').trim() || 'track'}.${
+                  menuTrack.mediaKind === 'video' ? 'mp4' : 'mp3'
+                }`}
                 onClick={() => closeTrackContextMenu()}
                 className="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-[12.5px] font-medium text-white/90 transition hover:bg-white/10 hover:text-white"
               >
                 <Download className="h-3.5 w-3.5 text-white/65" />
-                <span>{t('menu.saveMp3')}</span>
+                <span>
+                  {menuTrack.mediaKind === 'video' ? t('menu.saveVideo') : t('menu.saveMp3')}
+                </span>
               </a>
             )}
 
@@ -428,7 +535,7 @@ export default function App() {
                 void deleteTrack(menuTrack.id);
                 closeTrackContextMenu();
               }}
-              className="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-[12.5px] font-semibold text-[#FF5A4E] transition hover:bg-[#FF453A]/15"
+              className="flex w-full cursor-pointer items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-[12.5px] font-semibold text-[#FF5A4E] transition hover:bg-[#FF453A]/15"
             >
               <Trash2 className="h-3.5 w-3.5 shrink-0" />
               <span>{t('menu.removeTrack')}</span>

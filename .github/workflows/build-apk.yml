@@ -115,7 +115,7 @@ jobs:
           if ! gh release view "$TAG" >/dev/null 2>&1; then
             gh release create "$TAG" \
               --title "YOUR MUSIC ${TAG}" \
-              --notes "In-place updatable Android APK signed with persistent release keystore, native MediaStore Device MP3 Scanner, interactive Dynamic Island UI, and Mobile PWA."
+              --notes "In-place updatable Android APK signed with persistent release keystore. Features Playlists, editable Up Next Queue, Auto Smart Mixes, Liquid Glass button mode, playable MP4 video music edits with full Web Audio DSP, and on-device MP3/MP4 downloads."
           fi
 
           gh release upload "$TAG" "$VERSIONED_APK" "$EVERGREEN_APK" --clobber

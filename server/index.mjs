@@ -13,6 +13,7 @@ import {
   getDownloadQueueStats,
   getExtForMimeOrName,
   getMimeTypeForExt,
+  isVideoExtOrMime,
   parseTitleAndArtistFromFilename,
   probeAudioDuration,
   sanitizeFilenameSegment,
@@ -86,6 +87,9 @@ function formatPublicTrack(record) {
     sourceType: record.sourceType || 'upload',
     filename: record.filename,
     mimeType: record.mimeType || 'audio/mpeg',
+    mediaKind:
+      record.mediaKind ||
+      (isVideoExtOrMime(path.extname(record.filename || ''), record.mimeType) ? 'video' : 'audio'),
     sizeBytes: Number(record.sizeBytes || 0),
     duration: Number(record.duration || 0),
     coverUrl: hasCover ? `/api/tracks/${record.id}/cover` : null,
@@ -381,6 +385,7 @@ async function runDownloadJob(job) {
     const record = await downloadAudioFromUrl({
       id: trackId,
       url: job.url,
+      format: job.format === 'video' ? 'video' : 'audio',
       onProgress: (patch) => {
         if (patch.status) job.status = patch.status;
         if (typeof patch.progress === 'number') job.progress = patch.progress;
@@ -657,7 +662,8 @@ async function handleUpload(req, res) {
 
   const id = createId('trk');
   const ext = getExtForMimeOrName(mimeType, rawFilename);
-  const resolvedMime = getMimeTypeForExt(ext);
+  const isVid = isVideoExtOrMime(ext, mimeType);
+  const resolvedMime = getMimeTypeForExt(ext, isVid);
   const filename = `${id}${ext}`;
   const outPath = path.join(DOWNLOADS_DIR, filename);
 
@@ -679,6 +685,7 @@ async function handleUpload(req, res) {
     filename,
     coverFilename: null,
     mimeType: resolvedMime,
+    mediaKind: isVid ? 'video' : 'audio',
     sizeBytes: fileBuffer.length,
     duration,
     createdAt: new Date().toISOString(),
@@ -762,12 +769,14 @@ async function handleRequest(req, res) {
       return;
     }
 
+    const format = body?.format === 'video' ? 'video' : 'audio';
     const jobId = createId('job');
     const trackId = createId('trk');
     const job = {
       id: jobId,
       trackId,
       url: validation.url,
+      format,
       status: 'queued',
       progress: 0,
       stage: 'Queued',
@@ -778,7 +787,7 @@ async function handleRequest(req, res) {
     // Start download job asynchronously (concurrency-limited in downloader.mjs)
     void runDownloadJob(job);
 
-    sendJson(res, 202, { jobId, url: validation.url });
+    sendJson(res, 202, { jobId, url: validation.url, format });
     return;
   }
 

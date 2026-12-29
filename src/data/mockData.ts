@@ -10,7 +10,7 @@ import type {
 
 export const DEFAULT_COVER_URL = './assets/artwork-cover.webp';
 
-export const VAULT_FILTERS: VaultFilter[] = ['All', 'MP3s', 'Favorites'];
+export const VAULT_FILTERS: VaultFilter[] = ['All', 'MP3s', 'Videos', 'Favorites'];
 
 export const VISUALIZER_MODES: {
   id: VisualizerMode;
@@ -169,5 +169,6 @@ export const DEFAULT_SETTINGS: StudioSettings = {
   navExpanded: false,
   apiBaseUrl: '',
   theme: 'light',
+  liquidGlass: false,
   language: 'en',
 };

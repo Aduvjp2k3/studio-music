@@ -5,13 +5,16 @@ import {
   ClipboardPaste,
   Disc3,
   Download,
+  Film,
   FolderSearch,
   Globe,
   Heart,
+  ListMusic,
   Loader2,
   Maximize2,
   Moon,
   MoreVertical,
+  Music,
   Pause,
   Play,
   RefreshCw,
@@ -32,11 +35,14 @@ import {
 import { useStudio } from '../../context/StudioContext';
 import { DSP_PRESET_ORDER, VAULT_FILTERS, VISUALIZER_MODES } from '../../data/mockData';
 import type { TranslationKey } from '../../i18n/translations';
-import type { DspPresetName, StudioSettings, StudioTrack, VaultFilter, VisualizerMode } from '../../types/studio';
+import type { DspPresetName, StudioSettings, StudioTrack, VaultFilter, VaultMode, VisualizerMode } from '../../types/studio';
+import { VaultPlaylistsPanel } from '../workspace/VaultPlaylistsPanel';
+import { VaultSmartMixesPanel } from '../workspace/VaultSmartMixesPanel';
 
 const VAULT_FILTER_KEY: Record<VaultFilter, TranslationKey> = {
   All: 'vault.filterAll',
   MP3s: 'vault.filterMp3s',
+  Videos: 'vault.filterVideos',
   Favorites: 'vault.filterFavorites',
 };
 
@@ -86,7 +92,7 @@ const BackToDeckButton: React.FC<{ onClick: () => void; label: string }> = ({
   <button
     type="button"
     onClick={onClick}
-    className="inline-flex h-10 cursor-pointer items-center gap-1.5 rounded-full border border-black/[0.06] bg-white px-3.5 text-xs font-semibold text-[#111112] shadow-xs transition hover:bg-[#0E0E0F] hover:text-white sm:h-9"
+    className="liquid-glass-btn inline-flex h-10 cursor-pointer items-center gap-1.5 rounded-full border border-black/[0.06] bg-white px-3.5 text-xs font-semibold text-[#111112] shadow-xs transition hover:bg-[#0E0E0F] hover:text-white touch-manipulation sm:h-9"
   >
     <ArrowLeft className="h-3.5 w-3.5" />
     <span>{label}</span>
@@ -112,6 +118,9 @@ const VaultView: React.FC = () => {
     setVaultSearch,
     vaultFilter,
     setVaultFilter,
+    vaultMode,
+    setVaultMode,
+    playlists,
     setActiveTab,
     openTrackContextMenu,
     isScanningDevice,
@@ -130,6 +139,12 @@ const VaultView: React.FC = () => {
     return copy;
   }, [filteredTracks, sortBy]);
 
+  const vaultModeTabs: { id: VaultMode; label: string; count?: number; icon: React.ReactNode }[] = [
+    { id: 'tracks', label: t('vault.modeTracks'), count: tracks.length, icon: <Music className="h-3.5 w-3.5" /> },
+    { id: 'playlists', label: t('vault.modePlaylists'), count: playlists.length, icon: <ListMusic className="h-3.5 w-3.5" /> },
+    { id: 'mixes', label: t('vault.modeMixes'), icon: <Sparkles className="h-3.5 w-3.5" /> },
+  ];
+
   return (
     <motion.div
       initial={{ opacity: 0, y: 10 }}
@@ -140,7 +155,7 @@ const VaultView: React.FC = () => {
       <input
         ref={fileInputRef}
         type="file"
-        accept="audio/*,.mp3,.wav,.m4a,.ogg,.flac,.aac"
+        accept="audio/*,video/*,.mp3,.wav,.m4a,.ogg,.flac,.aac,.mp4,.webm,.mov,.m4v"
         multiple
         className="hidden"
         onChange={(e) => {
@@ -223,28 +238,78 @@ const VaultView: React.FC = () => {
         </div>
       </div>
 
-      {/* Filter Pills */}
-      <div className="studio-scroll-x flex items-center gap-2 pb-0.5">
-        {VAULT_FILTERS.map((f) => {
-          const active = vaultFilter === f;
-          return (
-            <button
-              key={f}
-              type="button"
-              onClick={() => setVaultFilter(f)}
-              className={`h-9 shrink-0 cursor-pointer rounded-full px-3.5 text-xs font-semibold transition sm:h-8 ${
-                active
-                  ? 'bg-[#0E0E0F] text-white shadow-xs'
-                  : 'border border-black/[0.05] bg-white text-[#52525B] hover:text-[#111112]'
-              }`}
-            >
-              {t(VAULT_FILTER_KEY[f])}
-            </button>
-          );
-        })}
+      {/* Vault Mode Switcher (Tracks | Playlists | Smart Mixes) + Filter Pills */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div
+          role="tablist"
+          aria-label="Vault sections"
+          className="inline-flex items-center gap-1 rounded-full border border-black/[0.06] bg-[#F4F4F6] p-1"
+        >
+          {vaultModeTabs.map((tab) => {
+            const active = vaultMode === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                onClick={() => setVaultMode(tab.id)}
+                className={`inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-full px-3.5 text-xs font-semibold transition ${
+                  active
+                    ? 'liquid-glass-accent bg-[#0E0E0F] text-white shadow-xs'
+                    : 'text-[#52525B] hover:text-[#111112]'
+                }`}
+              >
+                {tab.icon}
+                <span>{tab.label}</span>
+                {typeof tab.count === 'number' && tab.count > 0 && (
+                  <span
+                    className={`rounded-full px-1.5 py-[1px] text-[10px] font-bold tabular-nums ${
+                      active ? 'bg-white/20 text-white' : 'bg-white text-[#76767E]'
+                    }`}
+                  >
+                    {tab.count}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+
+        {vaultMode === 'tracks' && (
+          <div className="studio-scroll-x flex items-center gap-2 pb-0.5">
+            {VAULT_FILTERS.map((f) => {
+              const active = vaultFilter === f;
+              return (
+                <button
+                  key={f}
+                  type="button"
+                  onClick={() => setVaultFilter(f)}
+                  className={`inline-flex h-9 shrink-0 cursor-pointer items-center gap-1.5 rounded-full px-3.5 text-xs font-semibold transition sm:h-8 ${
+                    active
+                      ? 'liquid-glass-accent bg-[#0E0E0F] text-white shadow-xs'
+                      : 'liquid-glass-btn border border-black/[0.05] bg-white text-[#52525B] hover:text-[#111112]'
+                  }`}
+                >
+                  {f === 'Videos' && <Film className="h-3 w-3" />}
+                  <span>{t(VAULT_FILTER_KEY[f])}</span>
+                </button>
+              );
+            })}
+          </div>
+        )}
       </div>
 
-      {/* Vault Track Rows */}
+      {/* Vault Body: Playlists | Smart Mixes | Track Rows */}
+      {vaultMode === 'playlists' ? (
+        <div className="rounded-[26px] border border-black/[0.04] bg-white p-5 shadow-[0_2px_14px_rgba(0,0,0,0.03)]">
+          <VaultPlaylistsPanel />
+        </div>
+      ) : vaultMode === 'mixes' ? (
+        <div className="rounded-[26px] border border-black/[0.04] bg-white p-5 shadow-[0_2px_14px_rgba(0,0,0,0.03)]">
+          <VaultSmartMixesPanel />
+        </div>
+      ) : (
       <div className="flex flex-col gap-2.5">
         {sortedTracks.length === 0 ? (
           <div className="flex flex-col items-center justify-center rounded-[24px] border border-dashed border-black/10 bg-white/80 px-4 py-14 text-center">
@@ -412,12 +477,14 @@ const VaultView: React.FC = () => {
                   {track.downloadUrl && (
                     <a
                       href={track.downloadUrl}
-                      download={`${track.title}.mp3`}
-                      title="Save .mp3 to device"
-                      className="inline-flex h-10 items-center gap-1 rounded-full border border-black/[0.08] bg-white px-3 text-xs font-semibold text-[#111112] transition hover:border-[#FF5D0A] hover:text-[#FF5D0A] sm:h-9"
+                      download={`${track.title}.${track.mediaKind === 'video' ? 'mp4' : 'mp3'}`}
+                      title={track.mediaKind === 'video' ? t('menu.saveVideo') : 'Save .mp3 to device'}
+                      className="liquid-glass-btn inline-flex h-10 items-center gap-1 rounded-full border border-black/[0.08] bg-white px-3 text-xs font-semibold text-[#111112] transition hover:border-[#FF5D0A] hover:text-[#FF5D0A] sm:h-9"
                     >
                       <Download className="h-3.5 w-3.5" />
-                      <span className="hidden sm:inline">.mp3</span>
+                      <span className="hidden sm:inline">
+                        {track.mediaKind === 'video' ? '.mp4' : '.mp3'}
+                      </span>
                     </a>
                   )}
 
@@ -446,6 +513,7 @@ const VaultView: React.FC = () => {
           })
         )}
       </div>
+      )}
     </motion.div>
   );
 };
@@ -456,6 +524,8 @@ const VaultView: React.FC = () => {
 const DownloaderView: React.FC = () => {
   const {
     downloadJobs,
+    downloadFormat,
+    setDownloadFormat,
     startClipboardDownload,
     pasteFromClipboard,
     uploadLocalFiles,
@@ -510,7 +580,7 @@ const DownloaderView: React.FC = () => {
       <input
         ref={fileInputRef}
         type="file"
-        accept="audio/*,.mp3,.wav,.m4a,.ogg,.flac,.aac"
+        accept="audio/*,video/*,.mp3,.wav,.m4a,.ogg,.flac,.aac,.mp4,.webm,.mov,.m4v"
         multiple
         className="hidden"
         onChange={(e) => {
@@ -562,14 +632,43 @@ const DownloaderView: React.FC = () => {
                   Paste one or multiple URLs below (or hit Ctrl+V anywhere in YOUR MUSIC)
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={() => void pasteFromClipboard()}
-                className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-full bg-[#FFF0E8] px-3.5 text-xs font-semibold text-[#FF5D0A] transition hover:bg-[#FF5D0A] hover:text-white"
-              >
-                <ClipboardPaste className="h-3.5 w-3.5" />
-                <span>Instant Clipboard Grab</span>
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="inline-flex items-center rounded-full border border-black/[0.08] bg-[#F4F4F6] p-0.5">
+                  <button
+                    type="button"
+                    onClick={() => setDownloadFormat('audio')}
+                    className={`inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-full px-3 text-xs font-semibold transition ${
+                      downloadFormat === 'audio'
+                        ? 'liquid-glass-accent bg-[#FF5D0A] text-white'
+                        : 'text-[#52525B] hover:text-[#111112]'
+                    }`}
+                  >
+                    <Music className="h-3.5 w-3.5" />
+                    <span>{t('downloader.formatAudio')}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setDownloadFormat('video')}
+                    className={`inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-full px-3 text-xs font-semibold transition ${
+                      downloadFormat === 'video'
+                        ? 'liquid-glass-accent bg-[#FF5D0A] text-white'
+                        : 'text-[#52525B] hover:text-[#111112]'
+                    }`}
+                  >
+                    <Film className="h-3.5 w-3.5" />
+                    <span>{t('downloader.formatVideo')}</span>
+                  </button>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => void pasteFromClipboard()}
+                  className="liquid-glass-btn inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-full bg-[#FFF0E8] px-3.5 text-xs font-semibold text-[#FF5D0A] transition hover:bg-[#FF5D0A] hover:text-white"
+                >
+                  <ClipboardPaste className="h-3.5 w-3.5" />
+                  <span>Instant Clipboard Grab</span>
+                </button>
+              </div>
             </div>
 
             <textarea
@@ -584,14 +683,16 @@ const DownloaderView: React.FC = () => {
 
             <div className="mt-3 flex items-center justify-between gap-3">
               <span className="text-[11.5px] text-[#76767E]">
-                Automatic ID3 tags, embedded cover art &amp; instant turntable load
+                {downloadFormat === 'video'
+                  ? 'HD MP4 video edits with live DSP Deck & Cinema Stage playback'
+                  : 'Automatic ID3 tags, embedded cover art & instant turntable load'}
               </span>
               <button
                 type="submit"
-                className="inline-flex h-10 cursor-pointer items-center gap-2 rounded-full bg-[#0E0E0F] px-5 text-xs font-semibold text-white shadow-sm transition hover:bg-[#FF5D0A]"
+                className="liquid-glass-accent inline-flex h-10 cursor-pointer items-center gap-2 rounded-full bg-[#0E0E0F] px-5 text-xs font-semibold text-white shadow-sm transition hover:bg-[#FF5D0A]"
               >
                 <Download className="h-3.5 w-3.5" />
-                <span>{t('downloader.batchButton')}</span>
+                <span>{downloadFormat === 'video' ? t('downloader.getVideo') : t('downloader.batchButton')}</span>
               </button>
             </div>
           </form>
@@ -620,10 +721,10 @@ const DownloaderView: React.FC = () => {
               <Upload className="h-5 w-5" />
             </div>
             <h3 className="mt-3 font-display text-[15px] font-bold text-[#111112]">
-              Drop local .mp3, .wav, .m4a, or .flac masters
+              Drop local .mp3, .wav, .flac, or .mp4 video edits
             </h3>
             <p className="mt-1 text-xs text-[#76767E]">
-              Click to browse files — persisted to local Vault &amp; routed straight to the DSP Deck
+              Click to browse audio &amp; video edits — persisted offline in your Vault &amp; routed through the DSP Deck
             </p>
           </div>
         </div>
@@ -1327,6 +1428,7 @@ const SettingsView: React.FC = () => {
   const {
     settings,
     updateSettings,
+    toggleLiquidGlass,
     visualizerMode,
     setVisualizerMode,
     backendHealth,
@@ -1513,13 +1615,67 @@ const SettingsView: React.FC = () => {
                   aria-pressed={language === 'vi'}
                   className={`flex h-10 cursor-pointer items-center justify-center rounded-full px-2 text-xs font-semibold transition ${
                     language === 'vi'
-                      ? 'bg-[#FF5D0A] text-white shadow-[0_6px_16px_rgba(255,93,10,0.3)]'
-                      : 'bg-[#F4F4F5] text-[#76767E] hover:text-[#111112]'
+                      ? 'liquid-glass-accent bg-[#FF5D0A] text-white shadow-[0_6px_16px_rgba(255,93,10,0.3)]'
+                      : 'liquid-glass-btn bg-[#F4F4F5] text-[#76767E] hover:text-[#111112]'
                   }`}
                 >
                   {t('settings.languageVi')}
                 </button>
               </div>
+            </div>
+          </div>
+
+          {/* Liquid Glass Buttons Appearance Card */}
+          <div className="flex flex-col gap-3 rounded-[24px] border border-black/[0.04] bg-white p-4 shadow-[0_2px_14px_rgba(0,0,0,0.03)] sm:p-5">
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <div className="flex items-center gap-2">
+                  <Sparkles className="h-4 w-4 text-[#FF5D0A]" />
+                  <h3 className="font-display text-[15px] font-bold text-[#111112]">
+                    {t('settings.liquidGlassTitle')}
+                  </h3>
+                </div>
+                <p className="mt-1 text-[11.5px] leading-relaxed text-[#76767E]">
+                  {t('settings.liquidGlassSubtitle')}
+                </p>
+              </div>
+
+              <button
+                type="button"
+                role="switch"
+                aria-checked={settings.liquidGlass}
+                aria-label={t('settings.liquidGlassTitle')}
+                onClick={toggleLiquidGlass}
+                className={`relative mt-0.5 h-7 w-12 shrink-0 cursor-pointer rounded-full transition-colors touch-manipulation ${
+                  settings.liquidGlass ? 'bg-[#FF5D0A]' : 'bg-[#E4E4E7]'
+                }`}
+              >
+                <span
+                  className={`absolute top-0.5 left-0.5 h-6 w-6 rounded-full bg-white shadow-xs transition-transform ${
+                    settings.liquidGlass ? 'translate-x-5' : 'translate-x-0'
+                  }`}
+                />
+              </button>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={toggleLiquidGlass}
+                className={`inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-full px-4 text-xs font-semibold transition touch-manipulation ${
+                  settings.liquidGlass
+                    ? 'liquid-glass-accent bg-[#FF5D0A] text-white'
+                    : 'liquid-glass-btn border border-black/[0.08] bg-[#F4F4F5] text-[#111112]'
+                }`}
+              >
+                <Sparkles className="h-3.5 w-3.5" />
+                <span>
+                  {settings.liquidGlass ? t('settings.liquidGlassOn') : t('settings.liquidGlassOff')}
+                </span>
+              </button>
+              <span className="liquid-glass-btn inline-flex h-9 items-center rounded-full border border-black/[0.08] bg-[#F4F4F5] px-3.5 text-[11px] font-medium text-[#52525B]">
+                {settings.theme === 'black' ? t('settings.themeBlack') : t('settings.themeLight')}
+              </span>
             </div>
           </div>
 

@@ -6,8 +6,10 @@ import {
   CheckCircle2,
   ClipboardPaste,
   Download,
+  Film,
   Link2,
   Loader2,
+  Music,
   Play,
   RefreshCw,
   RotateCcw,
@@ -39,6 +41,8 @@ export const ClipboardDownloaderCard: React.FC = () => {
     backendHealth,
     refreshBackend,
     downloadJobs,
+    downloadFormat,
+    setDownloadFormat,
     startClipboardDownload,
     pasteFromClipboard,
     uploadLocalFiles,
@@ -298,17 +302,53 @@ export const ClipboardDownloaderCard: React.FC = () => {
         </div>
       </div>
 
-      {/* Dark-Accented URL Input Bar */}
+      {/* Dark-Accented URL Input Bar + Inline Audio MP3 / Video MP4 Format Switcher */}
       <form
         onSubmit={(e) => void handleSubmit(e)}
-        className={`flex flex-wrap items-center gap-1.5 rounded-[18px] p-1.5 pl-3 ring-1 transition focus-within:ring-2 focus-within:ring-[#FF5D0A]/80 sm:flex-nowrap ${
+        className={`flex flex-wrap items-center gap-1.5 rounded-[18px] p-1.5 pl-2.5 ring-1 transition focus-within:ring-2 focus-within:ring-[#FF5D0A]/80 sm:flex-nowrap ${
           isBlack
             ? 'bg-[#070709] shadow-[inset_0_2px_8px_rgba(0,0,0,0.65)] ring-white/[0.09]'
             : 'bg-[#101012] shadow-[inset_0_1px_0_rgba(255,255,255,0.06),0_8px_20px_rgba(12,12,14,0.12)] ring-black/15'
         }`}
       >
-        <div className="flex min-h-[42px] min-w-0 basis-full items-center gap-1.5 sm:min-h-0 sm:flex-1 sm:basis-auto">
-          <Link2 className="h-3.5 w-3.5 shrink-0 text-white/40" strokeWidth={2} />
+        {/* Compact MP3 / MP4 Format Toggle */}
+        <div
+          role="group"
+          aria-label="Download format"
+          className="flex shrink-0 items-center rounded-xl border border-white/10 bg-white/[0.05] p-0.5"
+        >
+          <button
+            type="button"
+            onClick={() => setDownloadFormat('audio')}
+            aria-pressed={downloadFormat === 'audio'}
+            title={t('downloader.formatAudio')}
+            className={`inline-flex h-[26px] cursor-pointer items-center gap-1 rounded-lg px-1.5 text-[10px] font-bold transition touch-manipulation ${
+              downloadFormat === 'audio'
+                ? 'liquid-glass-accent bg-[#FF5D0A] text-white'
+                : 'text-white/55 hover:text-white'
+            }`}
+          >
+            <Music className="h-2.5 w-2.5" />
+            <span>MP3</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setDownloadFormat('video')}
+            aria-pressed={downloadFormat === 'video'}
+            title={t('downloader.formatVideo')}
+            className={`inline-flex h-[26px] cursor-pointer items-center gap-1 rounded-lg px-1.5 text-[10px] font-bold transition touch-manipulation ${
+              downloadFormat === 'video'
+                ? 'liquid-glass-accent bg-[#FF5D0A] text-white'
+                : 'text-white/55 hover:text-white'
+            }`}
+          >
+            <Film className="h-2.5 w-2.5" />
+            <span>MP4</span>
+          </button>
+        </div>
+
+        <div className="flex min-h-[40px] min-w-0 flex-1 items-center gap-1.5 sm:min-h-0">
+          <Link2 className="hidden h-3.5 w-3.5 shrink-0 text-white/40 sm:block xl:block" strokeWidth={2} />
           <input
             type="text"
             inputMode="url"
@@ -333,12 +373,12 @@ export const ClipboardDownloaderCard: React.FC = () => {
           )}
         </div>
 
-        {/* Mobile/Tablet Paste + Get MP3 buttons */}
+        {/* Mobile/Tablet Paste + Get MP3/MP4 buttons */}
         <button
           type="button"
           onClick={() => void pasteFromClipboard()}
           title={t('downloader.paste')}
-          className="flex h-[42px] flex-1 shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-[#FF5D0A] px-3 text-[12px] font-semibold text-white shadow-[0_4px_12px_rgba(255,93,10,0.4)] transition hover:bg-[#FF6C1F] active:scale-[0.98] sm:h-[32px] sm:flex-none sm:px-2.5 sm:text-[11.5px] lg:hidden"
+          className="liquid-glass-accent flex h-[42px] flex-1 shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-[#FF5D0A] px-3 text-[12px] font-semibold text-white shadow-[0_4px_12px_rgba(255,93,10,0.4)] transition hover:bg-[#FF6C1F] active:scale-[0.98] touch-manipulation sm:h-[32px] sm:flex-none sm:px-2.5 sm:text-[11.5px] lg:hidden"
         >
           <ClipboardPaste className="h-3.5 w-3.5" strokeWidth={2.1} />
           <span>{t('downloader.paste')}</span>
@@ -347,30 +387,23 @@ export const ClipboardDownloaderCard: React.FC = () => {
         <button
           type="submit"
           disabled={!urlInput.trim() || submitting}
-          className="flex h-[42px] flex-1 shrink-0 cursor-pointer items-center justify-center gap-1 rounded-xl border border-white/12 bg-white/10 px-3 text-[12px] font-semibold text-white transition hover:bg-white/18 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-40 sm:h-[32px] sm:flex-none sm:px-2.5 sm:text-[11.5px] lg:hidden"
+          className="liquid-glass-dark flex h-[42px] flex-1 shrink-0 cursor-pointer items-center justify-center gap-1 rounded-xl border border-white/12 bg-white/10 px-3 text-[12px] font-semibold text-white transition hover:bg-white/18 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-40 touch-manipulation sm:h-[32px] sm:flex-none sm:px-2.5 sm:text-[11.5px] lg:hidden"
         >
           {submitting ? (
             <Loader2 className="h-3.5 w-3.5 animate-spin text-[#FF5D0A]" />
           ) : (
             <ArrowDownToLine className="h-3.5 w-3.5" strokeWidth={2} />
           )}
-          <span>{t('downloader.getMp3')}</span>
+          <span>{downloadFormat === 'video' ? t('downloader.getVideo') : t('downloader.getMp3')}</span>
         </button>
 
-        {/* Desktop compact controls: subtle Ctrl+V hint + upload button + vibrant orange Get MP3 */}
-        <span
-          title={t('downloader.ctrlVBadge')}
-          className="hidden shrink-0 items-center rounded-lg border border-white/10 bg-white/[0.06] px-2 py-1 text-[10px] font-medium whitespace-nowrap text-white/50 xl:inline-flex"
-        >
-          {t('downloader.ctrlVBadge')}
-        </span>
-
+        {/* Desktop compact controls: upload button + vibrant orange Get MP3/MP4 */}
         <button
           type="button"
           onClick={() => fileInputRef.current?.click()}
           title={t('vault.uploadMp3')}
           aria-label={t('vault.uploadMp3')}
-          className="hidden h-[32px] w-[32px] shrink-0 cursor-pointer items-center justify-center rounded-xl border border-white/10 bg-white/[0.08] text-white/80 transition hover:bg-white/16 hover:text-white active:scale-[0.97] lg:flex"
+          className="liquid-glass-dark hidden h-[32px] w-[32px] shrink-0 cursor-pointer items-center justify-center rounded-xl border border-white/10 bg-white/[0.08] text-white/80 transition hover:bg-white/16 hover:text-white active:scale-[0.97] lg:flex"
         >
           {uploading ? (
             <Loader2 className="h-3.5 w-3.5 animate-spin text-[#FF5D0A]" />
@@ -382,14 +415,14 @@ export const ClipboardDownloaderCard: React.FC = () => {
         <button
           type="submit"
           disabled={!urlInput.trim() || submitting}
-          className="hidden h-[32px] shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-[#FF5D0A] px-3 text-[11.5px] font-semibold text-white shadow-[0_4px_12px_rgba(255,93,10,0.4)] transition hover:bg-[#FF6C1F] active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-45 lg:flex"
+          className="liquid-glass-accent hidden h-[32px] shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-[#FF5D0A] px-3 text-[11.5px] font-semibold text-white shadow-[0_4px_12px_rgba(255,93,10,0.4)] transition hover:bg-[#FF6C1F] active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-45 lg:flex"
         >
           {submitting ? (
             <Loader2 className="h-3.5 w-3.5 animate-spin" />
           ) : (
             <ArrowDownToLine className="h-3.5 w-3.5" strokeWidth={2.1} />
           )}
-          <span>{t('downloader.getMp3')}</span>
+          <span>{downloadFormat === 'video' ? t('downloader.getVideo') : t('downloader.getMp3')}</span>
         </button>
       </form>
 
@@ -398,7 +431,7 @@ export const ClipboardDownloaderCard: React.FC = () => {
         ref={fileInputRef}
         type="file"
         multiple
-        accept="audio/*,.mp3,.wav,.m4a,.ogg,.flac,.aac,.webm"
+        accept="audio/*,video/*,.mp3,.wav,.m4a,.ogg,.flac,.aac,.webm,.mp4,.mov,.m4v"
         onChange={(e) => void handleFilesSelected(e.target.files)}
         className="hidden"
       />
@@ -418,8 +451,8 @@ export const ClipboardDownloaderCard: React.FC = () => {
         onDragOver={handleDragOver}
         onDragLeave={handleDragLeave}
         onDrop={handleDrop}
-        aria-label="Drop MP3 or WAV audio files here or click to browse"
-        className={`flex min-h-[44px] cursor-pointer items-center justify-between gap-2.5 rounded-[16px] border border-dashed px-3 py-2 transition-all duration-150 lg:hidden ${
+        aria-label="Drop MP3, WAV, or MP4 video files here or click to browse"
+        className={`flex min-h-[44px] cursor-pointer items-center justify-between gap-2.5 rounded-[16px] border border-dashed px-3 py-2 transition-all duration-150 touch-manipulation lg:hidden ${
           dragActive
             ? isBlack
               ? 'scale-[1.005] border-[#FF5D0A] bg-[#FF5D0A]/15 ring-2 ring-[#FF5D0A]/25'
@@ -457,7 +490,7 @@ export const ClipboardDownloaderCard: React.FC = () => {
               </span>
             ) : uploading ? (
               <span className={`font-medium ${isBlack ? 'text-white' : 'text-[#111112]'}`}>
-                {language === 'vi' ? 'Đang tải tệp âm thanh…' : 'Uploading local audio…'}
+                {language === 'vi' ? 'Đang nhập tệp nhạc / video…' : 'Importing audio / video…'}
               </span>
             ) : (
               <span>{t('downloader.chooseFromDevice')}</span>
@@ -474,7 +507,7 @@ export const ClipboardDownloaderCard: React.FC = () => {
                 : 'hidden bg-white text-[#9A9AA0] ring-1 ring-black/[0.05] sm:inline-block'
           }`}
         >
-          {offlineMode ? t('downloader.pickFiles') : 'MP3 · WAV · FLAC'}
+          {offlineMode ? t('downloader.pickFiles') : 'MP3 · WAV · MP4'}
         </span>
       </div>
 
@@ -513,6 +546,7 @@ export const ClipboardDownloaderCard: React.FC = () => {
               const isError = job.status === 'error';
               const coverThumb = liveTrack?.coverUrl || job.track?.coverUrl || job.thumbnail;
               const pct = Math.max(4, Math.min(100, Math.round(job.progress)));
+              const isVideoJob = liveTrack?.mediaKind === 'video' || job.format === 'video';
 
               return (
                 <div
@@ -621,7 +655,7 @@ export const ClipboardDownloaderCard: React.FC = () => {
                           <button
                             type="button"
                             onClick={() => selectTrack(liveTrack.id, true)}
-                            className="inline-flex cursor-pointer items-center gap-1 rounded-full bg-[#FF5D0A] px-2.5 py-1 text-[10.5px] font-semibold text-white shadow-[0_4px_10px_rgba(255,93,10,0.28)] transition hover:bg-[#E84900]"
+                            className="liquid-glass-accent inline-flex cursor-pointer items-center gap-1 rounded-full bg-[#FF5D0A] px-2.5 py-1 text-[10.5px] font-semibold text-white shadow-[0_4px_10px_rgba(255,93,10,0.28)] transition hover:bg-[#E84900]"
                           >
                             <Play className="h-2.5 w-2.5 fill-current" />
                             <span>{t('downloader.spin')}</span>
@@ -629,7 +663,7 @@ export const ClipboardDownloaderCard: React.FC = () => {
                           {liveTrack.downloadUrl && (
                             <a
                               href={liveTrack.downloadUrl}
-                              download={`${toSafeFilename(liveTrack.title)}.mp3`}
+                              download={`${toSafeFilename(liveTrack.title)}.${isVideoJob ? 'mp4' : 'mp3'}`}
                               className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[10.5px] font-semibold text-white transition ${
                                 isBlack
                                   ? 'bg-white/15 hover:bg-white/25'
@@ -637,7 +671,7 @@ export const ClipboardDownloaderCard: React.FC = () => {
                               }`}
                             >
                               <Download className="h-2.5 w-2.5" />
-                              <span>{t('downloader.saveMp3')}</span>
+                              <span>{isVideoJob ? '.MP4' : t('downloader.saveMp3')}</span>
                             </a>
                           )}
                         </>

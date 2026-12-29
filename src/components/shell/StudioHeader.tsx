@@ -30,6 +30,7 @@ export const StudioHeader: React.FC = () => {
     setActiveTab,
     settings,
     toggleTheme,
+    toggleLiquidGlass,
     language,
     toggleLanguage,
     notifications,
@@ -149,14 +150,29 @@ export const StudioHeader: React.FC = () => {
           </span>
         </button>
 
-        {/* Right: Compact EN/VI Toggle + Light/Obsidian Black Toggle + Notification Bell */}
+        {/* Right: Compact Liquid Glass + EN/VI + Theme Toggle + Notification Bell */}
         <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+          <button
+            type="button"
+            onClick={toggleLiquidGlass}
+            title={t('settings.liquidGlassTitle')}
+            aria-label={t('settings.liquidGlassTitle')}
+            aria-pressed={settings.liquidGlass}
+            className={`flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-full border shadow-[0_2px_10px_rgba(0,0,0,0.05)] transition active:scale-95 touch-manipulation ${
+              settings.liquidGlass
+                ? 'liquid-glass-accent border-[#FF5D0A]/60 bg-[#FF5D0A] text-white'
+                : 'liquid-glass-btn border-black/[0.06] bg-white text-[#111112] hover:bg-neutral-50 hover:text-[#FF5D0A]'
+            }`}
+          >
+            <Sparkles className="h-[15px] w-[15px]" />
+          </button>
+
           <button
             type="button"
             onClick={toggleLanguage}
             title={t('topbar.switchLanguage')}
             aria-label={t('topbar.switchLanguage')}
-            className="flex h-9 min-w-[36px] shrink-0 cursor-pointer items-center justify-center rounded-full border border-black/[0.06] bg-white px-2.5 font-display text-[11px] font-extrabold tracking-wider text-[#111112] shadow-[0_2px_10px_rgba(0,0,0,0.05)] transition hover:bg-neutral-50 hover:text-[#FF5D0A] active:scale-95"
+            className="liquid-glass-btn flex h-9 min-w-[36px] shrink-0 cursor-pointer items-center justify-center rounded-full border border-black/[0.06] bg-white px-2.5 font-display text-[11px] font-extrabold tracking-wider text-[#111112] shadow-[0_2px_10px_rgba(0,0,0,0.05)] transition hover:bg-neutral-50 hover:text-[#FF5D0A] active:scale-95 touch-manipulation"
           >
             {language.toUpperCase()}
           </button>
@@ -166,7 +182,7 @@ export const StudioHeader: React.FC = () => {
             onClick={toggleTheme}
             title={t('topbar.switchTheme')}
             aria-label={t('topbar.switchTheme')}
-            className="flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-full border border-black/[0.06] bg-white text-[#111112] shadow-[0_2px_10px_rgba(0,0,0,0.05)] transition hover:bg-neutral-50 active:scale-95"
+            className="liquid-glass-btn flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-full border border-black/[0.06] bg-white text-[#111112] shadow-[0_2px_10px_rgba(0,0,0,0.05)] transition hover:bg-neutral-50 active:scale-95 touch-manipulation"
           >
             {settings.theme === 'black' ? (
               <Sun className="h-[15px] w-[15px] text-[#FF7A33]" />
@@ -182,7 +198,7 @@ export const StudioHeader: React.FC = () => {
               onClick={() => setNotifOpen((o) => !o)}
               aria-label="YOUR MUSIC notifications and downloads"
               aria-expanded={notifOpen}
-              className="relative flex h-9 w-9 cursor-pointer items-center justify-center rounded-full border border-black/[0.06] bg-white text-[#111112] shadow-[0_2px_10px_rgba(0,0,0,0.05)] transition hover:bg-neutral-50 active:scale-95"
+              className="liquid-glass-btn relative flex h-9 w-9 cursor-pointer items-center justify-center rounded-full border border-black/[0.06] bg-white text-[#111112] shadow-[0_2px_10px_rgba(0,0,0,0.05)] transition hover:bg-neutral-50 active:scale-95 touch-manipulation"
             >
               <Bell className="h-[16px] w-[16px] stroke-[1.85]" />
               {(unreadNotificationsCount > 0 || activeJobsCount > 0) && (

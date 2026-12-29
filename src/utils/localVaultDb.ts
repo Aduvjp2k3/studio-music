@@ -23,6 +23,7 @@ export interface StoredLocalTrack {
   fileBlob?: Blob;
   fileName?: string;
   mimeType?: string;
+  mediaKind?: 'audio' | 'video';
 }
 
 const DB_NAME = 'studio-local-vault-v1';

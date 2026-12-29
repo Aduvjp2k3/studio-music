@@ -39,6 +39,7 @@ export const TopScheduleBar: React.FC = () => {
     markNotificationRead,
     settings,
     toggleTheme,
+    toggleLiquidGlass,
     language,
     toggleLanguage,
     isStandalonePwa,
@@ -201,18 +202,35 @@ export const TopScheduleBar: React.FC = () => {
           </div>
         </div>
 
-        {/* Right: Install App, EN/VI, Theme Toggle, Notification Bell, Settings Gear */}
+        {/* Right: Install App, Liquid Glass, EN/VI, Theme Toggle, Notification Bell, Settings Gear */}
         <div className="flex shrink-0 items-center gap-2">
           {!isStandalonePwa && (
             <button
               type="button"
               onClick={() => void triggerInstallPwa()}
-              className="inline-flex h-[42px] cursor-pointer items-center gap-2 rounded-full border border-black/[0.06] bg-white px-3.5 text-[12.5px] font-semibold text-[#111112] shadow-[0_2px_10px_rgba(0,0,0,0.04)] transition hover:border-[#FF5D0A]/50 hover:text-[#FF5D0A]"
+              className="liquid-glass-btn inline-flex h-[42px] cursor-pointer items-center gap-2 rounded-full border border-black/[0.06] bg-white px-3.5 text-[12.5px] font-semibold text-[#111112] shadow-[0_2px_10px_rgba(0,0,0,0.04)] transition hover:border-[#FF5D0A]/50 hover:text-[#FF5D0A]"
             >
               <Smartphone className="h-3.5 w-3.5 text-[#FF5D0A]" />
               <span className="whitespace-nowrap">{t('header.installApp')}</span>
             </button>
           )}
+
+          {/* 1-Tap Liquid Glass Buttons Toggle */}
+          <button
+            type="button"
+            onClick={toggleLiquidGlass}
+            title={t('settings.liquidGlassTitle')}
+            aria-label={t('settings.liquidGlassTitle')}
+            aria-pressed={settings.liquidGlass}
+            className={`inline-flex h-[42px] cursor-pointer items-center gap-1.5 rounded-full border px-3 text-[12px] font-semibold shadow-[0_2px_10px_rgba(0,0,0,0.04)] transition active:scale-95 ${
+              settings.liquidGlass
+                ? 'liquid-glass-accent border-[#FF5D0A]/60 bg-[#FF5D0A] text-white'
+                : 'liquid-glass-btn border-black/[0.06] bg-white text-[#111112] hover:bg-neutral-50 hover:text-[#FF5D0A]'
+            }`}
+          >
+            <Sparkles className="h-3.5 w-3.5 shrink-0" />
+            <span className="hidden whitespace-nowrap xl:inline">Glass</span>
+          </button>
 
           {/* 1-Tap EN / VI Language Switcher */}
           <button
@@ -220,7 +238,7 @@ export const TopScheduleBar: React.FC = () => {
             onClick={toggleLanguage}
             title={t('topbar.switchLanguage')}
             aria-label={t('topbar.switchLanguage')}
-            className="flex h-[42px] min-w-[42px] cursor-pointer items-center justify-center rounded-full border border-black/[0.06] bg-white px-3 font-display text-[12px] font-extrabold tracking-wider text-[#111112] shadow-[0_2px_10px_rgba(0,0,0,0.04)] transition hover:bg-neutral-50 hover:text-[#FF5D0A] active:scale-95"
+            className="liquid-glass-btn flex h-[42px] min-w-[42px] cursor-pointer items-center justify-center rounded-full border border-black/[0.06] bg-white px-3 font-display text-[12px] font-extrabold tracking-wider text-[#111112] shadow-[0_2px_10px_rgba(0,0,0,0.04)] transition hover:bg-neutral-50 hover:text-[#FF5D0A] active:scale-95"
           >
             {language.toUpperCase()}
           </button>
@@ -231,7 +249,7 @@ export const TopScheduleBar: React.FC = () => {
             onClick={toggleTheme}
             title={t('topbar.switchTheme')}
             aria-label={t('topbar.switchTheme')}
-            className="flex h-[42px] w-[42px] cursor-pointer items-center justify-center rounded-full border border-black/[0.06] bg-white text-[#111112] shadow-[0_2px_10px_rgba(0,0,0,0.04)] transition hover:bg-neutral-50 active:scale-95"
+            className="liquid-glass-btn flex h-[42px] w-[42px] cursor-pointer items-center justify-center rounded-full border border-black/[0.06] bg-white text-[#111112] shadow-[0_2px_10px_rgba(0,0,0,0.04)] transition hover:bg-neutral-50 active:scale-95"
           >
             {settings.theme === 'black' ? (
               <Sun className="h-[18px] w-[18px] stroke-[1.85] text-[#FF7A33]" />
@@ -247,7 +265,7 @@ export const TopScheduleBar: React.FC = () => {
               onClick={() => setNotifOpen((o) => !o)}
               aria-label={t('topbar.notifications')}
               aria-expanded={notifOpen}
-              className="relative flex h-[42px] w-[42px] cursor-pointer items-center justify-center rounded-full border border-black/[0.06] bg-white text-[#111112] shadow-[0_2px_10px_rgba(0,0,0,0.04)] transition hover:bg-neutral-50 active:scale-95"
+              className="liquid-glass-btn relative flex h-[42px] w-[42px] cursor-pointer items-center justify-center rounded-full border border-black/[0.06] bg-white text-[#111112] shadow-[0_2px_10px_rgba(0,0,0,0.04)] transition hover:bg-neutral-50 active:scale-95"
             >
               <Bell className="h-[18px] w-[18px] stroke-[1.8]" />
               {(unreadNotificationsCount > 0 || activeJobsCount > 0) && (
@@ -303,7 +321,7 @@ export const TopScheduleBar: React.FC = () => {
                     >
                       <span className="flex items-center gap-2 font-medium">
                         <span className="h-2 w-2 animate-pulse rounded-full bg-[#FF5D0A]" />
-                        {activeJobsCount} MP3 download{activeJobsCount > 1 ? 's' : ''} in progress
+                        {activeJobsCount} download{activeJobsCount > 1 ? 's' : ''} in progress
                       </span>
                       <span className="text-[11px] font-semibold text-[#FF6A1A]">View →</span>
                     </button>
@@ -357,8 +375,8 @@ export const TopScheduleBar: React.FC = () => {
             aria-pressed={activeTab === 'settings'}
             className={`flex h-[42px] w-[42px] cursor-pointer items-center justify-center rounded-full border shadow-[0_2px_10px_rgba(0,0,0,0.04)] transition active:scale-95 ${
               activeTab === 'settings'
-                ? 'border-[#FF5D0A] bg-[#FF5D0A] text-white shadow-[0_6px_18px_rgba(255,93,10,0.35)]'
-                : 'border-black/[0.06] bg-white text-[#111112] hover:bg-neutral-50 hover:text-[#FF5D0A]'
+                ? 'liquid-glass-accent border-[#FF5D0A] bg-[#FF5D0A] text-white shadow-[0_6px_18px_rgba(255,93,10,0.35)]'
+                : 'liquid-glass-btn border-black/[0.06] bg-white text-[#111112] hover:bg-neutral-50 hover:text-[#FF5D0A]'
             }`}
           >
             <Settings className="h-[18px] w-[18px] stroke-[1.8]" />

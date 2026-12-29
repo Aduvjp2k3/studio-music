@@ -1,6 +1,6 @@
 import { Capacitor, registerPlugin } from '@capacitor/core';
 import { DEFAULT_COVER_URL, generateWaveformPeaks } from '../data/mockData';
-import type { StudioTrack, TrackSourceType } from '../types/studio';
+import type { DownloadFormat, MediaKind, StudioTrack, TrackSourceType } from '../types/studio';
 
 export interface NativeEngineStatus {
   ok: boolean;
@@ -28,6 +28,7 @@ interface NativeDownloadedTrackRaw {
   path?: string;
   coverPath?: string;
   mimeType?: string;
+  mediaKind?: MediaKind;
   createdAt?: string;
 }
 
@@ -38,6 +39,7 @@ interface NativeDownloaderPluginInterface {
     url: string;
     jobId: string;
     quality: string;
+    format?: DownloadFormat;
   }): Promise<{ track: NativeDownloadedTrackRaw }>;
   deleteDownloadedFile(options: { id: string }): Promise<{ ok: boolean }>;
   readClipboard(): Promise<{ text: string }>;
@@ -109,11 +111,14 @@ export async function downloadNativeAudio(options: {
   url: string;
   jobId: string;
   downloadQuality: string;
+  format?: DownloadFormat;
 }): Promise<StudioTrack> {
+  const requestedFormat: DownloadFormat = options.format ?? 'audio';
   const { track: raw } = await NativeDownloader.downloadAudio({
     url: options.url,
     jobId: options.jobId,
     quality: parseQualityCode(options.downloadQuality),
+    format: requestedFormat,
   });
 
   const sourceType = normalizeSourceType(raw.sourceType, raw.sourceUrl || options.url);
@@ -123,18 +128,31 @@ export async function downloadNativeAudio(options: {
       ? Capacitor.convertFileSrc(raw.coverPath)
       : DEFAULT_COVER_URL;
 
-  const genreLabel: Record<string, string> = {
-    youtube: 'YouTube MP3',
-    tiktok: 'TikTok MP3',
-    soundcloud: 'SoundCloud MP3',
-    direct: 'Direct MP3',
-  };
+  const isVideo =
+    raw.mediaKind === 'video' ||
+    requestedFormat === 'video' ||
+    Boolean(raw.mimeType?.toLowerCase().startsWith('video/')) ||
+    Boolean(raw.path && /\.(mp4|webm|mov|m4v|mkv)$/i.test(raw.path));
+
+  const genreLabel: Record<string, string> = isVideo
+    ? {
+        youtube: 'YouTube Video',
+        tiktok: 'TikTok Edit',
+        soundcloud: 'Video Edit',
+        direct: 'Direct MP4',
+      }
+    : {
+        youtube: 'YouTube MP3',
+        tiktok: 'TikTok MP3',
+        soundcloud: 'SoundCloud MP3',
+        direct: 'Direct MP3',
+      };
 
   return {
     id: raw.id,
-    title: raw.title || 'Downloaded Track',
-    artist: raw.artist || 'On-Device MP3',
-    genre: genreLabel[sourceType] ?? 'MP3 Audio',
+    title: raw.title || (isVideo ? 'Downloaded Video Edit' : 'Downloaded Track'),
+    artist: raw.artist || (isVideo ? 'On-Device Video' : 'On-Device MP3'),
+    genre: genreLabel[sourceType] ?? (isVideo ? 'Video Edit' : 'MP3 Audio'),
     bpm: 112 + ((raw.id.charCodeAt(0) || 0) % 24),
     duration: typeof raw.duration === 'number' && raw.duration > 0 ? raw.duration : 180,
     coverUrl,
@@ -146,7 +164,8 @@ export async function downloadNativeAudio(options: {
     favorite: false,
     createdAt: raw.createdAt || new Date().toISOString(),
     folder: 'YOUR MUSIC',
-    mimeType: raw.mimeType || 'audio/mpeg',
+    mimeType: raw.mimeType || (isVideo ? 'video/mp4' : 'audio/mpeg'),
+    mediaKind: isVideo ? 'video' : 'audio',
     peaks: generateWaveformPeaks(raw.id || raw.title, 72),
   };
 }

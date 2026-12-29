@@ -31,11 +31,23 @@ export const AUDIO_EXT_TO_MIME = {
   '.ogg': 'audio/ogg',
   '.oga': 'audio/ogg',
   '.m4a': 'audio/mp4',
-  '.mp4': 'audio/mp4',
   '.flac': 'audio/flac',
   '.aac': 'audio/aac',
   '.opus': 'audio/opus',
   '.webm': 'audio/webm',
+};
+
+export const VIDEO_EXT_TO_MIME = {
+  '.mp4': 'video/mp4',
+  '.m4v': 'video/mp4',
+  '.mov': 'video/quicktime',
+  '.webm': 'video/webm',
+  '.mkv': 'video/x-matroska',
+};
+
+export const MEDIA_EXT_TO_MIME = {
+  ...AUDIO_EXT_TO_MIME,
+  ...VIDEO_EXT_TO_MIME,
 };
 
 export const MIME_TO_AUDIO_EXT = {
@@ -55,6 +67,10 @@ export const MIME_TO_AUDIO_EXT = {
   'audio/x-aac': '.aac',
   'audio/opus': '.opus',
   'audio/webm': '.webm',
+  'video/mp4': '.mp4',
+  'video/quicktime': '.mov',
+  'video/webm': '.webm',
+  'video/x-matroska': '.mkv',
 };
 
 export const IMAGE_EXT_TO_MIME = {
@@ -391,7 +407,14 @@ export function detectSourceType(urlString) {
 
 export function isLikelyDirectAudioUrl(parsedUrl) {
   const ext = path.extname(parsedUrl.pathname || '').toLowerCase();
-  return Boolean(AUDIO_EXT_TO_MIME[ext]);
+  return Boolean(MEDIA_EXT_TO_MIME[ext]);
+}
+
+export function isVideoExtOrMime(ext, mimeType) {
+  const cleanExt = String(ext || '').toLowerCase();
+  const cleanMime = String(mimeType || '').toLowerCase();
+  if (cleanMime.startsWith('video/')) return true;
+  return Boolean(VIDEO_EXT_TO_MIME[cleanExt]) && !cleanMime.startsWith('audio/');
 }
 
 export function sanitizeFilenameSegment(input, fallback = 'studio-track') {
@@ -433,20 +456,23 @@ export function parseTitleAndArtistFromFilename(rawName) {
   return { title: base, artist: 'Local Import' };
 }
 
-export function getMimeTypeForExt(ext) {
-  return AUDIO_EXT_TO_MIME[String(ext || '').toLowerCase()] || 'audio/mpeg';
+export function getMimeTypeForExt(ext, preferVideo = false) {
+  const lower = String(ext || '').toLowerCase();
+  if (preferVideo && VIDEO_EXT_TO_MIME[lower]) return VIDEO_EXT_TO_MIME[lower];
+  if (VIDEO_EXT_TO_MIME[lower] && !AUDIO_EXT_TO_MIME[lower]) return VIDEO_EXT_TO_MIME[lower];
+  return AUDIO_EXT_TO_MIME[lower] || VIDEO_EXT_TO_MIME[lower] || 'audio/mpeg';
 }
 
 export function getExtForMimeOrName(mimeType, filename) {
   const cleanMime = String(mimeType || '').split(';')[0].trim().toLowerCase();
   const fromName = path.extname(String(filename || '')).toLowerCase();
-  if (fromName && AUDIO_EXT_TO_MIME[fromName]) {
+  if (fromName && MEDIA_EXT_TO_MIME[fromName]) {
     return fromName;
   }
   if (cleanMime && MIME_TO_AUDIO_EXT[cleanMime]) {
     return MIME_TO_AUDIO_EXT[cleanMime];
   }
-  return '.mp3';
+  return cleanMime.startsWith('video/') ? '.mp4' : '.mp3';
 }
 
 export async function probeAudioDuration(filePath) {
@@ -544,15 +570,20 @@ async function downloadCoverImage(coverUrl, id) {
   }
 }
 
-export async function downloadTikTokWithTikWm({ id, url, onProgress }) {
+export async function downloadTikTokWithTikWm({ id, url, format = 'audio', onProgress }) {
+  const wantVideo = format === 'video';
   await fsp.mkdir(DOWNLOADS_DIR, { recursive: true });
-  onProgress?.({ status: 'fetching', progress: 8, stage: 'Resolving TikTok audio...' });
+  onProgress?.({
+    status: 'fetching',
+    progress: 8,
+    stage: wantVideo ? 'Resolving TikTok HD video edit...' : 'Resolving TikTok audio...',
+  });
 
   const metaController = new AbortController();
   const metaTimer = setTimeout(() => metaController.abort(), 12000);
   let payload;
   try {
-    const apiUrl = `${TIKWM_API_BASE}/api/?url=${encodeURIComponent(url)}`;
+    const apiUrl = `${TIKWM_API_BASE}/api/?url=${encodeURIComponent(url)}${wantVideo ? '&hd=1' : ''}`;
     const metaRes = await fetch(apiUrl, {
       method: 'GET',
       redirect: 'follow',
@@ -575,10 +606,13 @@ export async function downloadTikTokWithTikWm({ id, url, onProgress }) {
   }
 
   const data = payload.data;
-  const audioUrl = resolveTikWmMediaUrl(data.music) || resolveTikWmMediaUrl(data.music_info?.play);
-  if (!audioUrl) {
-    throw new Error('TikWM response missing audio stream URL');
+  const mediaUrl = wantVideo
+    ? resolveTikWmMediaUrl(data.hdplay) || resolveTikWmMediaUrl(data.play) || resolveTikWmMediaUrl(data.wmplay)
+    : resolveTikWmMediaUrl(data.music) || resolveTikWmMediaUrl(data.music_info?.play);
+  if (!mediaUrl) {
+    throw new Error(wantVideo ? 'TikWM response missing video stream URL' : 'TikWM response missing audio stream URL');
   }
+  const audioUrl = mediaUrl;
 
   const coverSourceUrl =
     resolveTikWmMediaUrl(data.cover) ||
@@ -588,7 +622,7 @@ export async function downloadTikTokWithTikWm({ id, url, onProgress }) {
   const rawTitle =
     (typeof data.title === 'string' && data.title.trim()) ||
     (typeof data.music_info?.title === 'string' && data.music_info.title.trim()) ||
-    'TikTok Audio';
+    (wantVideo ? 'TikTok Video Edit' : 'TikTok Audio');
   const title = rawTitle.replace(/\s+/g, ' ').trim().slice(0, 140);
 
   const rawArtist =
@@ -601,7 +635,7 @@ export async function downloadTikTokWithTikWm({ id, url, onProgress }) {
   onProgress?.({
     status: 'fetching',
     progress: 22,
-    stage: 'Downloading TikTok MP3...',
+    stage: wantVideo ? 'Downloading TikTok MP4 video...' : 'Downloading TikTok MP3...',
     title,
     artist,
     thumbnail: coverSourceUrl || undefined,
@@ -642,7 +676,9 @@ export async function downloadTikTokWithTikWm({ id, url, onProgress }) {
     throw new Error('TikTok audio file exceeds size limit');
   }
 
-  const ext = getExtForMimeOrName(contentType || 'audio/mpeg', new URL(audioRes.url || audioUrl).pathname || 'audio.mp3');
+  const ext = wantVideo
+    ? '.mp4'
+    : getExtForMimeOrName(contentType || 'audio/mpeg', new URL(audioRes.url || audioUrl).pathname || 'audio.mp3');
   const filename = `${id}${ext}`;
   const outPath = path.join(DOWNLOADS_DIR, filename);
 
@@ -653,7 +689,7 @@ export async function downloadTikTokWithTikWm({ id, url, onProgress }) {
   nodeReadable.on('data', (chunk) => {
     received += chunk.length;
     if (received > MAX_DIRECT_BYTES) {
-      nodeReadable.destroy(new Error('TikTok audio file exceeds size limit'));
+      nodeReadable.destroy(new Error('TikTok media file exceeds size limit'));
       return;
     }
     if (totalBytes > 0) {
@@ -663,7 +699,9 @@ export async function downloadTikTokWithTikWm({ id, url, onProgress }) {
         onProgress?.({
           status: 'fetching',
           progress: pct,
-          stage: `Downloading TikTok MP3 (${Math.round((received / totalBytes) * 100)}%)...`,
+          stage: wantVideo
+            ? `Downloading TikTok MP4 (${Math.round((received / totalBytes) * 100)}%)...`
+            : `Downloading TikTok MP3 (${Math.round((received / totalBytes) * 100)}%)...`,
         });
       }
     }
@@ -681,13 +719,13 @@ export async function downloadTikTokWithTikWm({ id, url, onProgress }) {
   const stat = await fsp.stat(outPath);
   if (stat.size < 1024) {
     await fsp.unlink(outPath).catch(() => {});
-    throw new Error('TikWM returned an empty or truncated audio file');
+    throw new Error('TikWM returned an empty or truncated media file');
   }
 
   onProgress?.({ status: 'converting', progress: 92, stage: 'Saving TikTok artwork & metadata...' });
 
   const coverFilename = await downloadCoverImage(coverSourceUrl, id);
-  let duration = Number(data.music_info?.duration || data.duration || 0);
+  let duration = Number(wantVideo ? data.duration || data.music_info?.duration || 0 : data.music_info?.duration || data.duration || 0);
   if (!Number.isFinite(duration) || duration <= 0) {
     duration = await probeAudioDuration(outPath);
   } else {
@@ -702,7 +740,8 @@ export async function downloadTikTokWithTikWm({ id, url, onProgress }) {
     sourceType: 'tiktok',
     filename,
     coverFilename,
-    mimeType: getMimeTypeForExt(ext),
+    mimeType: wantVideo ? 'video/mp4' : getMimeTypeForExt(ext),
+    mediaKind: wantVideo ? 'video' : 'audio',
     sizeBytes: stat.size,
     duration,
     createdAt: new Date().toISOString(),
@@ -798,6 +837,7 @@ export async function downloadDirectAudio({ id, url, onProgress }) {
   }
 
   const duration = await probeAudioDuration(outPath);
+  const isVid = isVideoExtOrMime(ext, contentType);
 
   return {
     id,
@@ -807,7 +847,8 @@ export async function downloadDirectAudio({ id, url, onProgress }) {
     sourceType: 'direct',
     filename,
     coverFilename: null,
-    mimeType: getMimeTypeForExt(ext),
+    mimeType: getMimeTypeForExt(ext, isVid),
+    mediaKind: isVid ? 'video' : 'audio',
     sizeBytes: stat.size,
     duration,
     createdAt: new Date().toISOString(),
@@ -828,7 +869,7 @@ async function cleanupPrefixFiles(prefix, keepNames = new Set()) {
   }
 }
 
-function buildYtDlpArgs({ caps, outputTemplate, url, extractMp3, cookiePath }) {
+function buildYtDlpArgs({ caps, outputTemplate, url, extractMp3, downloadVideo = false, cookiePath }) {
   const args = [
     ...caps.ytDlpRunner.prefixArgs,
     '--no-playlist',
@@ -848,7 +889,23 @@ function buildYtDlpArgs({ caps, outputTemplate, url, extractMp3, cookiePath }) {
     args.push('--cookies', cookiePath);
   }
 
-  if (extractMp3 && caps.ffmpeg) {
+  if (downloadVideo) {
+    if (caps.ffmpeg) {
+      if (caps.ffmpegDir) {
+        args.push('--ffmpeg-location', caps.ffmpegDir);
+      } else if (caps.ffmpegPath && caps.ffmpegPath !== 'ffmpeg') {
+        args.push('--ffmpeg-location', caps.ffmpegPath);
+      }
+      args.push(
+        '-f',
+        'bestvideo[ext=mp4][height<=1080]+bestaudio[ext=m4a]/best[ext=mp4][height<=1080]/best[ext=mp4]/best',
+        '--merge-output-format',
+        'mp4',
+      );
+    } else {
+      args.push('-f', 'best[ext=mp4]/best');
+    }
+  } else if (extractMp3 && caps.ffmpeg) {
     if (caps.ffmpegDir) {
       args.push('--ffmpeg-location', caps.ffmpegDir);
     } else if (caps.ffmpegPath && caps.ffmpegPath !== 'ffmpeg') {
@@ -985,14 +1042,19 @@ function isUnrecoverableSourceError(message) {
   );
 }
 
-export async function downloadWithYtDlp({ id, url, onProgress }) {
+export async function downloadWithYtDlp({ id, url, format = 'audio', onProgress }) {
+  const wantVideo = format === 'video';
   const caps = await detectCapabilities();
   if (!caps.ytDlp || !caps.ytDlpRunner) {
     throw new Error('yt-dlp is not available on this machine. Install yt-dlp to download media platform links.');
   }
 
   await fsp.mkdir(DOWNLOADS_DIR, { recursive: true });
-  onProgress?.({ status: 'fetching', progress: 6, stage: 'Resolving media stream with yt-dlp...' });
+  onProgress?.({
+    status: 'fetching',
+    progress: 6,
+    stage: wantVideo ? 'Resolving video stream with yt-dlp...' : 'Resolving media stream with yt-dlp...',
+  });
 
   const cookiePath = await resolveYoutubeCookiesPath();
   const outputTemplate = path.join(DOWNLOADS_DIR, `${id}.%(ext)s`);
@@ -1000,7 +1062,8 @@ export async function downloadWithYtDlp({ id, url, onProgress }) {
     caps,
     outputTemplate,
     url,
-    extractMp3: caps.ffmpeg,
+    extractMp3: !wantVideo && caps.ffmpeg,
+    downloadVideo: wantVideo,
     cookiePath,
   });
 
@@ -1012,14 +1075,14 @@ export async function downloadWithYtDlp({ id, url, onProgress }) {
     });
   } catch (primaryErr) {
     await cleanupPrefixFiles(id);
-    if (!caps.ffmpeg || isUnrecoverableSourceError(primaryErr?.message)) {
+    if ((!wantVideo && !caps.ffmpeg) || isUnrecoverableSourceError(primaryErr?.message)) {
       throw primaryErr;
     }
 
     onProgress?.({
       status: 'fetching',
       progress: 12,
-      stage: 'Retrying with direct best-audio stream...',
+      stage: wantVideo ? 'Retrying with direct MP4 video stream...' : 'Retrying with direct best-audio stream...',
     });
 
     const fallbackArgs = buildYtDlpArgs({
@@ -1027,6 +1090,7 @@ export async function downloadWithYtDlp({ id, url, onProgress }) {
       outputTemplate,
       url,
       extractMp3: false,
+      downloadVideo: wantVideo,
       cookiePath,
     });
 
@@ -1056,17 +1120,21 @@ export async function downloadWithYtDlp({ id, url, onProgress }) {
     }
   }
 
-  let audioFile = matching.find((f) => f === `${id}.mp3`);
-  if (!audioFile) {
-    audioFile = matching.find((f) => {
+  let mediaFile = wantVideo
+    ? matching.find((f) => f === `${id}.mp4`) ||
+      matching.find((f) => Boolean(VIDEO_EXT_TO_MIME[path.extname(f).toLowerCase()]))
+    : matching.find((f) => f === `${id}.mp3`);
+
+  if (!mediaFile) {
+    mediaFile = matching.find((f) => {
       const ext = path.extname(f).toLowerCase();
-      return Boolean(AUDIO_EXT_TO_MIME[ext]);
+      return Boolean(MEDIA_EXT_TO_MIME[ext]);
     });
   }
 
-  if (!audioFile) {
+  if (!mediaFile) {
     await cleanupPrefixFiles(id);
-    throw new Error('Download finished but no audio file was produced');
+    throw new Error(wantVideo ? 'Download finished but no video file was produced' : 'Download finished but no audio file was produced');
   }
 
   const coverFile =
@@ -1077,15 +1145,15 @@ export async function downloadWithYtDlp({ id, url, onProgress }) {
     }) ||
     null;
 
-  const keep = new Set([audioFile]);
+  const keep = new Set([mediaFile]);
   if (coverFile) keep.add(coverFile);
   await cleanupPrefixFiles(id, keep);
 
-  const audioPath = path.join(DOWNLOADS_DIR, audioFile);
+  const audioPath = path.join(DOWNLOADS_DIR, mediaFile);
   const stat = await fsp.stat(audioPath);
-  const ext = path.extname(audioFile).toLowerCase();
+  const ext = path.extname(mediaFile).toLowerCase();
 
-  let title = info?.track || info?.title || 'Downloaded Track';
+  let title = info?.track || info?.title || (wantVideo ? 'Downloaded Video Edit' : 'Downloaded Track');
   let artist = info?.artist || info?.creator || info?.uploader || info?.channel || 'Unknown Artist';
   if (typeof title === 'string' && !info?.artist && /\s+[-–—]\s+/.test(title)) {
     const split = parseTitleAndArtistFromFilename(title);
@@ -1110,15 +1178,18 @@ export async function downloadWithYtDlp({ id, url, onProgress }) {
     });
   }
 
+  const isVid = wantVideo || Boolean(VIDEO_EXT_TO_MIME[ext]);
+
   return {
     id,
     title: String(title).trim(),
     artist: String(artist).trim(),
     sourceUrl: url,
     sourceType: detectSourceType(url),
-    filename: audioFile,
+    filename: mediaFile,
     coverFilename: coverFile,
-    mimeType: getMimeTypeForExt(ext),
+    mimeType: getMimeTypeForExt(ext, isVid),
+    mediaKind: isVid ? 'video' : 'audio',
     sizeBytes: stat.size,
     duration,
     createdAt: new Date().toISOString(),
@@ -1126,7 +1197,7 @@ export async function downloadWithYtDlp({ id, url, onProgress }) {
   };
 }
 
-export async function downloadAudioFromUrl({ id, url, onProgress }) {
+export async function downloadAudioFromUrl({ id, url, format = 'audio', onProgress }) {
   const validation = validateAndNormalizeUrl(url);
   if (!validation.ok) {
     throw new Error(validation.error);
@@ -1134,6 +1205,7 @@ export async function downloadAudioFromUrl({ id, url, onProgress }) {
 
   const { url: safeUrl, parsed } = validation;
   const sourceType = detectSourceType(safeUrl);
+  const safeFormat = format === 'video' ? 'video' : 'audio';
 
   return runWithDownloadSlot(
     async () => {
@@ -1143,7 +1215,7 @@ export async function downloadAudioFromUrl({ id, url, onProgress }) {
 
       if (sourceType === 'tiktok') {
         try {
-          return await downloadTikTokWithTikWm({ id, url: safeUrl, onProgress });
+          return await downloadTikTokWithTikWm({ id, url: safeUrl, format: safeFormat, onProgress });
         } catch (err) {
           console.warn(`[downloader] TikWM failed (${err?.message || err}), falling back to yt-dlp`);
           await cleanupPrefixFiles(id);
@@ -1152,7 +1224,7 @@ export async function downloadAudioFromUrl({ id, url, onProgress }) {
             progress: 10,
             stage: 'Switching to yt-dlp extractor...',
           });
-          return downloadWithYtDlp({ id, url: safeUrl, onProgress });
+          return downloadWithYtDlp({ id, url: safeUrl, format: safeFormat, onProgress });
         }
       }
 
@@ -1160,7 +1232,7 @@ export async function downloadAudioFromUrl({ id, url, onProgress }) {
         const probe = await probeRemoteAudioContentType(safeUrl);
         if (
           probe.ok &&
-          probe.contentType.startsWith('audio/') &&
+          (probe.contentType.startsWith('audio/') || probe.contentType.startsWith('video/')) &&
           !probe.contentType.includes('mpegurl') &&
           !probe.contentType.includes('scpls')
         ) {
@@ -1168,7 +1240,7 @@ export async function downloadAudioFromUrl({ id, url, onProgress }) {
         }
       }
 
-      return downloadWithYtDlp({ id, url: safeUrl, onProgress });
+      return downloadWithYtDlp({ id, url: safeUrl, format: safeFormat, onProgress });
     },
     {
       onQueuePosition: (position) => {

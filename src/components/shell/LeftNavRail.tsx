@@ -83,7 +83,7 @@ export const LeftNavRail: React.FC = () => {
               onClick={handleBackOrToggle}
               title={t('nav.backToDeck')}
               aria-label={t('nav.backToDeck')}
-              className="group relative flex h-10 w-10 cursor-pointer items-center justify-center rounded-full border border-black/[0.04] bg-white text-[#111112] shadow-[0_2px_10px_rgba(0,0,0,0.04)] transition hover:bg-neutral-50 hover:text-[#FF5D0A]"
+              className="liquid-glass-btn group relative flex h-10 w-10 cursor-pointer items-center justify-center rounded-full border border-black/[0.04] bg-white text-[#111112] shadow-[0_2px_10px_rgba(0,0,0,0.04)] transition hover:bg-neutral-50 hover:text-[#FF5D0A] touch-manipulation"
             >
               <ArrowLeft className="h-[18px] w-[18px] stroke-[1.8]" />
               {!isExpanded && (
@@ -111,21 +111,21 @@ export const LeftNavRail: React.FC = () => {
                   onClick={() => setActiveTab(item.id)}
                   aria-current={isActive ? 'page' : undefined}
                   aria-label={label}
-                  className={`relative flex h-[46px] cursor-pointer items-center rounded-full transition-colors duration-200 ${
+                  className={`relative flex h-[46px] cursor-pointer items-center rounded-full transition-colors duration-200 touch-manipulation ${
                     isExpanded
                       ? 'w-full justify-start gap-3 px-3.5'
                       : 'mx-auto w-[46px] justify-center'
                   } ${
                     isActive
                       ? 'text-white'
-                      : 'border border-black/[0.04] bg-white text-[#111112] shadow-[0_2px_10px_rgba(0,0,0,0.04)] hover:bg-neutral-50'
+                      : 'liquid-glass-btn border border-black/[0.04] bg-white text-[#111112] shadow-[0_2px_10px_rgba(0,0,0,0.04)] hover:bg-neutral-50'
                   }`}
                 >
                   {isActive && (
                     <motion.span
                       layoutId="left-nav-active-pill"
                       transition={{ type: 'spring', stiffness: 460, damping: 34 }}
-                      className={`absolute inset-0 rounded-full shadow-[0_8px_20px_rgba(0,0,0,0.18)] ${
+                      className={`liquid-glass-accent absolute inset-0 rounded-full shadow-[0_8px_20px_rgba(0,0,0,0.18)] ${
                         settings.theme === 'black'
                           ? 'bg-[#FF5D0A] shadow-[0_8px_22px_rgba(255,93,10,0.38)]'
                           : 'bg-[#0F0F10]'
@@ -173,7 +173,7 @@ export const LeftNavRail: React.FC = () => {
       {/* Mobile & Tablet Floating Dark Glass Bottom Dock (< lg) */}
       <nav
         aria-label="Mobile studio navigation"
-        className="fixed inset-x-3 bottom-3 z-40 mx-auto flex max-w-[480px] items-center justify-around rounded-full border border-white/10 bg-[#0D0D0E]/95 px-2 py-1.5 shadow-[0_16px_40px_rgba(0,0,0,0.34)] backdrop-blur-xl lg:hidden"
+        className="liquid-glass-dock fixed inset-x-3 bottom-[max(0.75rem,env(safe-area-inset-bottom,0px))] z-40 mx-auto flex max-w-[480px] transform-gpu items-center justify-around rounded-full border border-white/10 bg-[#0D0D0E]/95 px-2 py-1.5 shadow-[0_16px_40px_rgba(0,0,0,0.34)] backdrop-blur-xl will-change-transform lg:hidden"
       >
         {NAV_ITEMS.map((item) => {
           const isActive = activeTab === item.id;
@@ -185,7 +185,7 @@ export const LeftNavRail: React.FC = () => {
               onClick={() => setActiveTab(item.id)}
               aria-current={isActive ? 'page' : undefined}
               aria-label={t(item.labelKey)}
-              className={`relative flex min-h-[46px] min-w-[54px] flex-1 cursor-pointer flex-col items-center justify-center gap-0.5 rounded-full px-2 py-1 transition-colors ${
+              className={`relative flex min-h-[46px] min-w-[54px] flex-1 cursor-pointer flex-col items-center justify-center gap-0.5 rounded-full px-2 py-1 transition-colors active:scale-95 touch-manipulation ${
                 isActive ? 'text-white' : 'text-white/60 hover:text-white'
               }`}
             >
@@ -193,7 +193,7 @@ export const LeftNavRail: React.FC = () => {
                 <motion.span
                   layoutId="mobile-dock-active-pill"
                   transition={{ type: 'spring', stiffness: 460, damping: 34 }}
-                  className="absolute inset-0 rounded-full bg-[#FF5D0A] shadow-[0_6px_18px_rgba(255,93,10,0.45)]"
+                  className="liquid-glass-accent absolute inset-0 rounded-full bg-[#FF5D0A] shadow-[0_6px_18px_rgba(255,93,10,0.45)]"
                 />
               )}
 

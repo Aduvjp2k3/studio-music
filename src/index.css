@@ -117,9 +117,12 @@ body.theme-black {
 
 /* Elevate light-gray pills, badges, and inputs to #1A1A1F */
 .theme-black .bg-\[\#F7F7F8\],
+.theme-black .bg-\[\#F8F8FA\],
+.theme-black .bg-\[\#F7F7F9\],
 .theme-black .bg-\[\#F6F6F7\],
 .theme-black .bg-\[\#F5F5F6\],
 .theme-black .bg-\[\#F4F4F5\],
+.theme-black .bg-\[\#F4F4F6\],
 .theme-black .bg-\[\#F2F2F4\],
 .theme-black .bg-\[\#FAFAFB\],
 .theme-black .bg-neutral-50,
@@ -128,8 +131,16 @@ body.theme-black {
   border-color: rgba(255, 255, 255, 0.08);
 }
 
+.theme-black .bg-\[\#FFF3EC\],
+.theme-black .bg-\[\#FFF8F4\],
+.theme-black .bg-\[\#FFF0E8\] {
+  background-color: rgba(255, 93, 10, 0.14);
+  border-color: rgba(255, 93, 10, 0.28);
+}
+
 /* Crisp obsidian typography inversion */
 .theme-black .text-\[\#111112\],
+.theme-black .text-\[\#111111\],
 .theme-black .text-\[\#111\],
 .theme-black .text-neutral-900,
 .theme-black .text-neutral-800 {
@@ -160,8 +171,11 @@ body.theme-black {
 /* Keep hover states tactile in Obsidian Black */
 .theme-black .hover\:bg-neutral-50:hover,
 .theme-black .hover\:bg-neutral-100:hover,
-.theme-black .hover\:bg-\[\#F7F7F8\]:hover {
-  background-color: #202026;
+.theme-black .hover\:bg-\[\#F7F7F8\]:hover,
+.theme-black .hover\:bg-\[\#F0F0F3\]:hover,
+.theme-black .hover\:bg-\[\#F1F1F5\]:hover,
+.theme-black .hover\:bg-\[\#EAEAEF\]:hover {
+  background-color: #222229;
 }
 
 /* Dark-themed scrollbar for Vault list */
@@ -376,3 +390,136 @@ input[type="range"].studio-range::-webkit-slider-thumb {
   margin-top: -4px;
   box-shadow: 0 0 8px rgba(255, 93, 10, 0.65);
 }
+
+/* ============================================================================
+   MOBILE SMOOTHNESS & COMPOSITOR PERFORMANCE
+   ============================================================================ */
+.mobile-smooth-scroll {
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-y: contain;
+  touch-action: pan-y;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-vinyl-spin,
+  .animate-eq-1,
+  .animate-eq-2,
+  .animate-eq-3 {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+  }
+}
+
+/* ============================================================================
+   LIQUID GLASS BUTTON SYSTEM (.theme-liquid-glass)
+   Refractive frosted glass pills with top-edge specular sheen & high contrast
+   Works across Light Studio, Obsidian Black, and Hardware Deck surfaces
+   ============================================================================ */
+.theme-liquid-glass .liquid-glass-btn {
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.86) 0%,
+    rgba(246, 247, 251, 0.56) 54%,
+    rgba(235, 238, 245, 0.68) 100%
+  ) !important;
+  backdrop-filter: blur(18px) saturate(185%) !important;
+  -webkit-backdrop-filter: blur(18px) saturate(185%) !important;
+  border: 1px solid rgba(255, 255, 255, 0.78) !important;
+  box-shadow:
+    inset 0 1px 0.5px rgba(255, 255, 255, 0.92),
+    inset 0 -1px 0 rgba(17, 17, 20, 0.08),
+    0 6px 20px rgba(17, 17, 24, 0.09),
+    0 1px 3px rgba(17, 17, 24, 0.06) !important;
+  transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.18s ease, background 0.18s ease !important;
+}
+
+.theme-liquid-glass .liquid-glass-btn:hover {
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.94) 0%,
+    rgba(250, 251, 255, 0.72) 55%,
+    rgba(240, 243, 250, 0.82) 100%
+  ) !important;
+  box-shadow:
+    inset 0 1px 1px rgba(255, 255, 255, 1),
+    inset 0 -1px 0 rgba(255, 93, 10, 0.14),
+    0 10px 26px rgba(17, 17, 24, 0.12) !important;
+}
+
+.theme-liquid-glass .liquid-glass-btn:active {
+  transform: scale(0.96);
+}
+
+/* Dark Hardware Deck & Obsidian Black Liquid Glass surface buttons */
+.theme-liquid-glass.theme-black .liquid-glass-btn,
+.theme-liquid-glass .studio-hardware-chassis .liquid-glass-btn,
+.theme-liquid-glass .liquid-glass-dark {
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.2) 0%,
+    rgba(255, 255, 255, 0.07) 52%,
+    rgba(255, 255, 255, 0.11) 100%
+  ) !important;
+  backdrop-filter: blur(18px) saturate(190%) !important;
+  -webkit-backdrop-filter: blur(18px) saturate(190%) !important;
+  border: 1px solid rgba(255, 255, 255, 0.22) !important;
+  box-shadow:
+    inset 0 1px 0.5px rgba(255, 255, 255, 0.38),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.35),
+    0 8px 24px rgba(0, 0, 0, 0.36) !important;
+}
+
+.theme-liquid-glass.theme-black .liquid-glass-btn:hover,
+.theme-liquid-glass .studio-hardware-chassis .liquid-glass-btn:hover,
+.theme-liquid-glass .liquid-glass-dark:hover {
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.28) 0%,
+    rgba(255, 255, 255, 0.12) 52%,
+    rgba(255, 255, 255, 0.16) 100%
+  ) !important;
+  border-color: rgba(255, 255, 255, 0.32) !important;
+}
+
+/* Refractive Studio Orange Accent Liquid Glass (Play, Active Dock Pill, CTA) */
+.theme-liquid-glass .liquid-glass-accent {
+  background: linear-gradient(
+    180deg,
+    rgba(255, 132, 62, 0.94) 0%,
+    rgba(255, 93, 10, 0.84) 55%,
+    rgba(222, 68, 0, 0.92) 100%
+  ) !important;
+  backdrop-filter: blur(16px) saturate(195%) !important;
+  -webkit-backdrop-filter: blur(16px) saturate(195%) !important;
+  border: 1px solid rgba(255, 206, 174, 0.52) !important;
+  box-shadow:
+    inset 0 1px 1px rgba(255, 232, 214, 0.72),
+    inset 0 -1px 0 rgba(120, 28, 0, 0.45),
+    0 10px 26px rgba(255, 93, 10, 0.44) !important;
+}
+
+.theme-liquid-glass .liquid-glass-accent:hover {
+  background: linear-gradient(
+    180deg,
+    rgba(255, 145, 80, 0.98) 0%,
+    rgba(255, 104, 24, 0.9) 55%,
+    rgba(232, 74, 4, 0.96) 100%
+  ) !important;
+}
+
+/* Refractive Floating Mobile Bottom Dock */
+.theme-liquid-glass .liquid-glass-dock {
+  background: linear-gradient(
+    180deg,
+    rgba(30, 30, 36, 0.68) 0%,
+    rgba(14, 14, 18, 0.76) 100%
+  ) !important;
+  backdrop-filter: blur(24px) saturate(200%) !important;
+  -webkit-backdrop-filter: blur(24px) saturate(200%) !important;
+  border: 1px solid rgba(255, 255, 255, 0.24) !important;
+  box-shadow:
+    inset 0 1px 0.5px rgba(255, 255, 255, 0.34),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.45),
+    0 18px 44px rgba(0, 0, 0, 0.42) !important;
+}
+

@@ -19,19 +19,48 @@ import type {
   AppUpdateInfo,
   BackendHealth,
   BackendTrackPayload,
+  DownloadFormat,
   DownloadJob,
   DspPresetName,
   DspSettings,
+  ListeningStats,
+  MediaKind,
   NavTab,
   NotificationItem,
+  PlaybackContextSource,
+  QueueEntry,
   RepeatMode,
+  SmartMixId,
   StudioSettings,
   StudioTrack,
   ToastMessage,
   TrackContextMenuState,
+  UserPlaylist,
   VaultFilter,
+  VaultMode,
   VisualizerMode,
 } from '../types/studio';
+import {
+  EMPTY_LISTENING_STATS,
+  addTrackToPlaylistRecord,
+  buildUpcomingContextTrackIds,
+  createPlaylistRecord,
+  deletePlaylistRecord,
+  enqueueAddToQueue,
+  enqueueBatchToQueue,
+  enqueuePlayNext,
+  getActiveSourceTrackIds,
+  pruneTrackFromLibraryState,
+  recordTrackPlay,
+  removeQueueEntry,
+  removeTrackFromPlaylistRecord,
+  renamePlaylistRecord,
+  reorderPlaylistTrack,
+  reorderQueueEntry,
+  resolveNextTrack,
+  resolveSmartMixTracks,
+  toggleTrackInPlaylistRecord,
+} from '../utils/libraryEngine';
 import { audioEngine, type StudioDspAudioEngine } from '../utils/audioEngine';
 import {
   deleteLocalVaultTrack,
@@ -74,13 +103,107 @@ import {
   fetchCoverAsDataUrl,
   generateUniqueTrackCover,
 } from '../utils/id3Art';
+import {
+  DIRECT_AUDIO_URL_RE,
+  DIRECT_VIDEO_URL_RE,
+  detectMediaKind,
+  extractVideoThumbnail,
+  isSupportedMediaFile,
+  isVideoMimeOrName,
+  probeMediaDuration,
+} from '../utils/videoArt';
 import { translate, type TranslationKey } from '../i18n/translations';
 import { PlaybackProgressProvider } from './PlaybackProgressContext';
 
 const SETTINGS_STORAGE_KEY = 'studio.settings.v1';
 const DEVICE_TRACKS_STORAGE_KEY = 'studio.deviceTracks.v1';
 const NATIVE_DOWNLOADS_STORAGE_KEY = 'studio.nativeDownloads.v1';
+const PLAYLISTS_STORAGE_KEY = 'studio.playlists.v1';
+const UP_NEXT_QUEUE_STORAGE_KEY = 'studio.upNextQueue.v1';
+const LISTENING_STATS_STORAGE_KEY = 'studio.listeningStats.v1';
 export const DEFAULT_CLOUD_API_BASE = 'https://mp3-backend-production.up.railway.app';
+
+function loadStoredPlaylists(): UserPlaylist[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = window.localStorage.getItem(PLAYLISTS_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter((p): p is UserPlaylist => Boolean(p && typeof p.id === 'string' && typeof p.name === 'string'))
+      .map((p) => ({
+        ...p,
+        trackIds: Array.isArray(p.trackIds) ? p.trackIds.filter((id) => typeof id === 'string') : [],
+      }));
+  } catch {
+    return [];
+  }
+}
+
+function saveStoredPlaylists(playlists: UserPlaylist[]): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(PLAYLISTS_STORAGE_KEY, JSON.stringify(playlists));
+  } catch {
+    // Ignore storage write errors
+  }
+}
+
+function loadStoredUpNextQueue(): QueueEntry[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = window.localStorage.getItem(UP_NEXT_QUEUE_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(
+      (q): q is QueueEntry => Boolean(q && typeof q.uid === 'string' && typeof q.trackId === 'string'),
+    );
+  } catch {
+    return [];
+  }
+}
+
+function saveStoredUpNextQueue(queue: QueueEntry[]): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(UP_NEXT_QUEUE_STORAGE_KEY, JSON.stringify(queue));
+  } catch {
+    // Ignore storage write errors
+  }
+}
+
+function loadStoredListeningStats(): ListeningStats {
+  if (typeof window === 'undefined') return EMPTY_LISTENING_STATS;
+  try {
+    const raw = window.localStorage.getItem(LISTENING_STATS_STORAGE_KEY);
+    if (!raw) return EMPTY_LISTENING_STATS;
+    const parsed = JSON.parse(raw) as Partial<ListeningStats>;
+    return {
+      playCounts:
+        parsed.playCounts && typeof parsed.playCounts === 'object' ? parsed.playCounts : {},
+      lastPlayedAt:
+        parsed.lastPlayedAt && typeof parsed.lastPlayedAt === 'object' ? parsed.lastPlayedAt : {},
+      recentHistory: Array.isArray(parsed.recentHistory)
+        ? parsed.recentHistory.filter(
+            (e) => Boolean(e && typeof e.trackId === 'string' && typeof e.playedAt === 'string'),
+          )
+        : [],
+    };
+  } catch {
+    return EMPTY_LISTENING_STATS;
+  }
+}
+
+function saveStoredListeningStats(stats: ListeningStats): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(LISTENING_STATS_STORAGE_KEY, JSON.stringify(stats));
+  } catch {
+    // Ignore storage write errors
+  }
+}
 
 function isLocalWebHost(): boolean {
   if (typeof window === 'undefined') return true;
@@ -214,6 +337,7 @@ function loadStoredSettings(): StudioSettings {
       userAvatar: DEFAULT_SETTINGS.userAvatar,
       apiBaseUrl: typeof parsed.apiBaseUrl === 'string' ? parsed.apiBaseUrl : '',
       theme: parsed.theme === 'black' ? 'black' : 'light',
+      liquidGlass: Boolean(parsed.liquidGlass),
       language:
         parsed.language === 'vi' || parsed.language === 'en' ? parsed.language : defaultLang,
     };
@@ -243,35 +367,6 @@ function detectStandalonePwa(): boolean {
   return standaloneMedia || iosStandalone || capacitorNative;
 }
 
-function probeAudioDuration(url: string): Promise<number | null> {
-  if (typeof window === 'undefined') return Promise.resolve(null);
-  return new Promise((resolve) => {
-    const audio = new Audio();
-    let settled = false;
-    const finish = (val: number | null) => {
-      if (settled) return;
-      settled = true;
-      audio.src = '';
-      resolve(val);
-    };
-    const timer = window.setTimeout(() => finish(null), 4000);
-    audio.preload = 'metadata';
-    audio.onloadedmetadata = () => {
-      window.clearTimeout(timer);
-      finish(
-        Number.isFinite(audio.duration) && audio.duration > 0
-          ? Math.round(audio.duration)
-          : null,
-      );
-    };
-    audio.onerror = () => {
-      window.clearTimeout(timer);
-      finish(null);
-    };
-    audio.src = url;
-  });
-}
-
 export type TrackContextMenuTrigger =
   | React.MouseEvent
   | {
@@ -291,12 +386,56 @@ export interface StudioContextValue {
   filteredTracks: StudioTrack[];
   currentTrack: StudioTrack | null;
   currentTrackId: string | null;
-  selectTrack: (trackId: string, autoPlay?: boolean) => void;
+  selectTrack: (
+    trackId: string,
+    autoPlay?: boolean,
+    sourceOverride?: PlaybackContextSource,
+  ) => void;
   playNext: () => void;
   playPrev: () => void;
   deleteTrack: (trackId: string) => Promise<void>;
   toggleFavorite: (trackId: string) => Promise<void>;
   uploadLocalFiles: (files: FileList | File[]) => Promise<void>;
+
+  // Vault Switcher, Playlists, Up Next Queue & Smart Mixes
+  vaultMode: VaultMode;
+  setVaultMode: (mode: VaultMode) => void;
+  playlists: UserPlaylist[];
+  selectedPlaylistId: string | null;
+  setSelectedPlaylistId: (id: string | null) => void;
+  createPlaylist: (name: string, initialTrackIds?: string[]) => UserPlaylist | null;
+  renamePlaylist: (playlistId: string, nextName: string) => void;
+  deletePlaylist: (playlistId: string) => void;
+  addTrackToPlaylist: (playlistId: string, trackId: string) => void;
+  removeTrackFromPlaylist: (playlistId: string, trackId: string) => void;
+  toggleTrackInPlaylist: (playlistId: string, trackId: string) => void;
+  movePlaylistTrack: (playlistId: string, index: number, direction: 'up' | 'down') => void;
+  playPlaylist: (playlistId: string, options?: { startTrackId?: string; shuffle?: boolean }) => void;
+  queuePlaylist: (playlistId: string) => void;
+  playlistPickerTrackId: string | null;
+  openPlaylistPicker: (trackId: string) => void;
+  closePlaylistPicker: () => void;
+
+  // Editable Up Next Queue & Active Playback Source
+  upNextQueue: QueueEntry[];
+  upcomingContextTrackIds: string[];
+  activePlaybackSource: PlaybackContextSource;
+  queueDrawerOpen: boolean;
+  setQueueDrawerOpen: (open: boolean) => void;
+  playTrackNext: (trackId: string) => void;
+  addTrackToQueue: (trackId: string) => void;
+  removeQueueItem: (uid: string) => void;
+  moveQueueItem: (index: number, direction: 'up' | 'down') => void;
+  clearUpNextQueue: () => void;
+  playQueueItemNow: (uid: string) => void;
+  saveQueueAsPlaylist: (name?: string) => UserPlaylist | null;
+
+  // Listening History & Smart Mixes
+  listeningStats: ListeningStats;
+  getSmartMixTracks: (mixId: SmartMixId) => StudioTrack[];
+  playSmartMix: (mixId: SmartMixId, options?: { startTrackId?: string; shuffle?: boolean }) => void;
+  queueSmartMix: (mixId: SmartMixId) => void;
+  clearListeningHistory: () => void;
 
   // Device MP3 Scanner (Native Android MediaStore / Browser Folder Picker)
   isScanningDevice: boolean;
@@ -307,9 +446,11 @@ export interface StudioContextValue {
   openTrackContextMenu: (trackId: string, e: TrackContextMenuTrigger) => void;
   closeTrackContextMenu: () => void;
 
-  // Clipboard MP3 Downloader & Backend Status
+  // Clipboard MP3 & Video MP4 Downloader & Backend Status
+  downloadFormat: DownloadFormat;
+  setDownloadFormat: (format: DownloadFormat) => void;
   downloadJobs: DownloadJob[];
-  startClipboardDownload: (url: string) => Promise<void>;
+  startClipboardDownload: (url: string, formatOverride?: DownloadFormat) => Promise<void>;
   pasteFromClipboard: () => Promise<void>;
   backendHealth: BackendHealth;
   refreshBackend: (baseOverride?: string) => Promise<BackendHealth>;
@@ -347,9 +488,11 @@ export interface StudioContextValue {
   setLoopB: (sec?: number | null) => void;
   clearLoop: () => void;
 
-  // Visualizers & Stage Mode
+  // Visualizers, Video Stage & Cinema Stage Mode
   visualizerMode: VisualizerMode;
   setVisualizerMode: (mode: VisualizerMode) => void;
+  deckVideoMode: boolean;
+  setDeckVideoMode: (showVideo: boolean) => void;
   stageModeOpen: boolean;
   setStageModeOpen: (open: boolean) => void;
 
@@ -374,6 +517,7 @@ export interface StudioContextValue {
   settings: StudioSettings;
   updateSettings: (patch: Partial<StudioSettings>) => void;
   toggleTheme: () => void;
+  toggleLiquidGlass: () => void;
   language: AppLanguage;
   setLanguage: (lang: AppLanguage) => void;
   toggleLanguage: () => void;
@@ -384,8 +528,6 @@ export interface StudioContextValue {
 }
 
 const StudioContext = createContext<StudioContextValue | null>(null);
-
-const DIRECT_AUDIO_URL_RE = /\.(mp3|wav|ogg|m4a|flac|aac|opus)(\?|#|$)/i;
 
 function extractUrlFromText(raw: string): string | null {
   const match = raw.match(/https?:\/\/[^\s<>"{}|\\^`[\]]+/i);
@@ -456,19 +598,20 @@ function mapBackendTrack(raw: BackendTrackPayload, apiBase: string): StudioTrack
   const resolvedCover = resolveApiAssetUrl(raw.coverUrl, apiBase);
   const coverUrl = resolvedCover || generateUniqueTrackCover(title, artist);
 
+  const mediaKind: MediaKind = detectMediaKind(raw.mediaKind, raw.mimeType, raw.filename || raw.sourceUrl);
   const genreMap: Record<string, string> = {
-    youtube: 'YouTube MP3',
-    tiktok: 'TikTok MP3',
+    youtube: mediaKind === 'video' ? 'YouTube Video' : 'YouTube MP3',
+    tiktok: mediaKind === 'video' ? 'TikTok Edit' : 'TikTok MP3',
     soundcloud: 'SoundCloud',
-    direct: 'Direct Audio',
-    upload: 'Local Master',
+    direct: mediaKind === 'video' ? 'Direct Video' : 'Direct Audio',
+    upload: mediaKind === 'video' ? 'Video Edit' : 'Local Master',
   };
 
   return {
     id: raw.id,
     title,
     artist,
-    genre: genreMap[sourceType] ?? 'Imported',
+    genre: genreMap[sourceType] ?? (mediaKind === 'video' ? 'Video Edit' : 'Imported'),
     bpm: typeof raw.bpm === 'number' && raw.bpm > 0 ? raw.bpm : null,
     duration: typeof raw.duration === 'number' && raw.duration > 0 ? raw.duration : 185,
     coverUrl,
@@ -479,6 +622,8 @@ function mapBackendTrack(raw: BackendTrackPayload, apiBase: string): StudioTrack
     sizeBytes: raw.sizeBytes,
     favorite: Boolean(raw.favorite),
     createdAt: raw.createdAt || new Date().toISOString(),
+    mimeType: raw.mimeType,
+    mediaKind,
     peaks: generateWaveformPeaks(raw.id || title, 72),
   };
 }
@@ -491,6 +636,8 @@ function hydrateStoredLocalTrack(rec: StoredLocalTrack): StudioTrack {
     audioUrl = blobUrl;
     downloadUrl = blobUrl;
   }
+
+  const mediaKind = detectMediaKind(rec.mediaKind, rec.mimeType || rec.fileBlob?.type, rec.fileName || rec.sourceUrl);
 
   return {
     id: rec.id,
@@ -510,6 +657,7 @@ function hydrateStoredLocalTrack(rec: StoredLocalTrack): StudioTrack {
     favorite: rec.favorite,
     createdAt: rec.createdAt,
     mimeType: rec.mimeType,
+    mediaKind,
     peaks: rec.peaks?.length ? rec.peaks : generateWaveformPeaks(rec.id, 72),
   };
 }
@@ -545,6 +693,21 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   });
   const [vaultSearch, setVaultSearch] = useState('');
   const [vaultFilter, setVaultFilter] = useState<VaultFilter>('All');
+  const [vaultMode, setVaultMode] = useState<VaultMode>('tracks');
+  const [playlists, setPlaylists] = useState<UserPlaylist[]>(() => loadStoredPlaylists());
+  const [selectedPlaylistId, setSelectedPlaylistId] = useState<string | null>(null);
+  const [playlistPickerTrackId, setPlaylistPickerTrackId] = useState<string | null>(null);
+  const [upNextQueue, setUpNextQueue] = useState<QueueEntry[]>(() => loadStoredUpNextQueue());
+  const [queueDrawerOpen, setQueueDrawerOpen] = useState(false);
+  const [listeningStats, setListeningStats] = useState<ListeningStats>(() =>
+    loadStoredListeningStats(),
+  );
+  const [activePlaybackSource, setActivePlaybackSource] = useState<PlaybackContextSource>({
+    type: 'vault',
+    label: 'Vault',
+  });
+  const backHistoryRef = useRef<string[]>([]);
+  const lastRecordedTrackSessionRef = useRef<string | null>(null);
   const vaultSearchInputRef = useRef<HTMLInputElement | null>(null);
   const [isScanningDevice, setIsScanningDevice] = useState(false);
   const [isUpdatingExtractor, setIsUpdatingExtractor] = useState(false);
@@ -553,6 +716,9 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [trackContextMenu, setTrackContextMenu] = useState<TrackContextMenuState | null>(null);
 
   // Downloader & Backend status
+  const [downloadFormat, setDownloadFormat] = useState<DownloadFormat>('audio');
+  const downloadFormatRef = useRef<DownloadFormat>(downloadFormat);
+  downloadFormatRef.current = downloadFormat;
   const [downloadJobs, setDownloadJobs] = useState<DownloadJob[]>([]);
   const [backendHealth, setBackendHealth] = useState<BackendHealth>({
     ok: false,
@@ -589,8 +755,9 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [loopA, setLoopAState] = useState<number | null>(null);
   const [loopB, setLoopBState] = useState<number | null>(null);
 
-  // Visualizers & Stage Mode
+  // Visualizers, Video Stage & Stage Mode
   const [visualizerMode, setVisualizerMode] = useState<VisualizerMode>('vinyl');
+  const [deckVideoMode, setDeckVideoMode] = useState<boolean>(true);
   const [stageModeOpen, setStageModeOpen] = useState(false);
 
   // Hardware DSP Rack
@@ -613,6 +780,10 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const settingsRef = useRef<StudioSettings>(settings);
   const backendHealthRef = useRef<BackendHealth>(backendHealth);
   const dspSpeedRef = useRef<number>(dsp.speed);
+  const playlistsRef = useRef<UserPlaylist[]>(playlists);
+  const upNextQueueRef = useRef<QueueEntry[]>(upNextQueue);
+  const listeningStatsRef = useRef<ListeningStats>(listeningStats);
+  const activePlaybackSourceRef = useRef<PlaybackContextSource>(activePlaybackSource);
 
   tracksRef.current = tracks;
   currentTrackIdRef.current = currentTrackId;
@@ -621,6 +792,10 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   settingsRef.current = settings;
   backendHealthRef.current = backendHealth;
   dspSpeedRef.current = dsp.speed;
+  playlistsRef.current = playlists;
+  upNextQueueRef.current = upNextQueue;
+  listeningStatsRef.current = listeningStats;
+  activePlaybackSourceRef.current = activePlaybackSource;
 
   const currentTrack = useMemo<StudioTrack | null>(() => {
     if (tracks.length === 0) return null;
@@ -746,6 +921,7 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         return hydrateStoredLocalTrack(rec);
       });
 
+      let autoLoadTrack: StudioTrack | null = null;
       setTracks((prev) => {
         const seen = new Set<string>();
         const merged: StudioTrack[] = [];
@@ -756,11 +932,15 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           }
         }
         if (!currentTrackIdRef.current && merged.length > 0) {
-          setCurrentTrackId(merged[0].id);
-          audioEngine.loadTrack(merged[0], false);
+          autoLoadTrack = merged[0];
         }
         return merged;
       });
+      if (!currentTrackIdRef.current && hydrated.length > 0) {
+        const target = autoLoadTrack ?? hydrated[0];
+        setCurrentTrackId(target.id);
+        audioEngine.loadTrack(target, false);
+      }
 
       // Automatically extract real embedded art (or unique vinyl sleeve) for older tracks with generic cover
       void (async () => {
@@ -929,13 +1109,51 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     audioEngine.setLoop(loopA, loopB);
   }, [loopA, loopB]);
 
+  const commitListeningPlay = useCallback((trackId: string) => {
+    setListeningStats((prev) => {
+      const next = recordTrackPlay(prev, trackId);
+      saveStoredListeningStats(next);
+      return next;
+    });
+  }, []);
+
+  // Record a play once per track playback start (handles clicking Play on a loaded track too)
+  useEffect(() => {
+    if (isPlaying && currentTrackId) {
+      if (lastRecordedTrackSessionRef.current !== currentTrackId) {
+        lastRecordedTrackSessionRef.current = currentTrackId;
+        commitListeningPlay(currentTrackId);
+      }
+    }
+  }, [isPlaying, currentTrackId, commitListeningPlay]);
+
   const selectTrack = useCallback(
-    (trackId: string, autoPlay = true) => {
+    (trackId: string, autoPlay = true, sourceOverride?: PlaybackContextSource) => {
       const found = tracksRef.current.find((t) => t.id === trackId);
       if (!found) return;
+
+      const prevId = currentTrackIdRef.current;
+      if (prevId && prevId !== found.id) {
+        backHistoryRef.current = [...backHistoryRef.current.slice(-29), prevId];
+      }
+
+      if (sourceOverride) {
+        setActivePlaybackSource(sourceOverride);
+      }
+
       setCurrentTrackId(found.id);
+      if (found.mediaKind === 'video') {
+        setDeckVideoMode(true);
+      }
       setLoopAState(null);
       setLoopBState(null);
+
+      // Reset session marker so selecting a track (even re-selecting the same track) records cleanly when playing
+      lastRecordedTrackSessionRef.current = null;
+      if (autoPlay) {
+        lastRecordedTrackSessionRef.current = found.id;
+        commitListeningPlay(found.id);
+      }
 
       if (found.sourceType === 'device' && !found.audioUrl && found.deviceContentUri) {
         void hydrateAndPlayDeviceTrack(found, autoPlay);
@@ -944,54 +1162,111 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
       audioEngine.loadTrack(found, autoPlay);
     },
-    [hydrateAndPlayDeviceTrack],
+    [commitListeningPlay, hydrateAndPlayDeviceTrack],
+  );
+
+  const advanceTrack = useCallback(
+    (isAutoAdvance: boolean) => {
+      const list = tracksRef.current;
+      if (list.length === 0) return;
+
+      const validIds = new Set(list.map((t) => t.id));
+      const cleanQueue = upNextQueueRef.current.filter((entry) => validIds.has(entry.trackId));
+      const contextTrackIds = getActiveSourceTrackIds(
+        list,
+        playlistsRef.current,
+        listeningStatsRef.current,
+        activePlaybackSourceRef.current,
+      );
+
+      const resolution = resolveNextTrack({
+        queue: cleanQueue,
+        contextTrackIds,
+        currentTrackId: currentTrackIdRef.current,
+        shuffle: shuffleRef.current,
+        repeatMode: repeatModeRef.current,
+        isAutoAdvance,
+      });
+
+      if (resolution.consumedFromQueue) {
+        setUpNextQueue(resolution.nextQueue);
+        saveStoredUpNextQueue(resolution.nextQueue);
+      }
+
+      if (resolution.nextTrackId) {
+        selectTrack(resolution.nextTrackId, true);
+      }
+    },
+    [selectTrack],
   );
 
   const playNext = useCallback(() => {
-    const list = tracksRef.current;
-    if (list.length === 0) return;
-    const idx = list.findIndex((t) => t.id === currentTrackIdRef.current);
-
-    let nextIdx = (idx + 1) % list.length;
-    if (shuffleRef.current && list.length > 1) {
-      do {
-        nextIdx = Math.floor(Math.random() * list.length);
-      } while (nextIdx === idx);
-    }
-    selectTrack(list[nextIdx].id, true);
-  }, [selectTrack]);
+    advanceTrack(false);
+  }, [advanceTrack]);
 
   const playPrev = useCallback(() => {
-    if (tracksRef.current.length === 0) return;
+    const list = tracksRef.current;
+    if (list.length === 0) return;
     if (audioEngine.getSnapshot().currentTime > 3.2) {
       audioEngine.seek(0);
       return;
     }
-    const list = tracksRef.current;
-    const idx = list.findIndex((t) => t.id === currentTrackIdRef.current);
-    const safeIdx = idx < 0 ? 0 : idx;
-    const prevIdx = (safeIdx - 1 + list.length) % list.length;
-    selectTrack(list[prevIdx].id, true);
-  }, [selectTrack]);
 
-  // Handle track completion according to repeatMode / shuffle
+    // Walk back-history stack first so Previous returns to what actually played before
+    const validIds = new Set(list.map((t) => t.id));
+    while (backHistoryRef.current.length > 0) {
+      const prevId = backHistoryRef.current.pop();
+      if (prevId && prevId !== currentTrackIdRef.current && validIds.has(prevId)) {
+        // Navigate without re-pushing current track to backHistory twice
+        const found = list.find((t) => t.id === prevId);
+        if (found) {
+          setCurrentTrackId(found.id);
+          setLoopAState(null);
+          setLoopBState(null);
+          lastRecordedTrackSessionRef.current = found.id;
+          commitListeningPlay(found.id);
+          if (found.sourceType === 'device' && !found.audioUrl && found.deviceContentUri) {
+            void hydrateAndPlayDeviceTrack(found, true);
+          } else {
+            audioEngine.loadTrack(found, true);
+          }
+          return;
+        }
+      }
+    }
+
+    const contextTrackIds = getActiveSourceTrackIds(
+      list,
+      playlistsRef.current,
+      listeningStatsRef.current,
+      activePlaybackSourceRef.current,
+    );
+    if (contextTrackIds.length === 0) return;
+    const idx = currentTrackIdRef.current
+      ? contextTrackIds.indexOf(currentTrackIdRef.current)
+      : -1;
+    const safeIdx = idx < 0 ? 0 : idx;
+    const prevIdx = (safeIdx - 1 + contextTrackIds.length) % contextTrackIds.length;
+    selectTrack(contextTrackIds[prevIdx], true);
+  }, [commitListeningPlay, hydrateAndPlayDeviceTrack, selectTrack]);
+
+  // Handle track completion according to Up Next queue, repeatMode, and shuffle
   useEffect(() => {
     const unsubEnded = audioEngine.onEnded(() => {
       if (tracksRef.current.length === 0) return;
       const mode = repeatModeRef.current;
       if (mode === 'one') {
+        if (currentTrackIdRef.current) {
+          commitListeningPlay(currentTrackIdRef.current);
+        }
         audioEngine.seek(0);
         audioEngine.play();
         return;
       }
-      const list = tracksRef.current;
-      const idx = list.findIndex((t) => t.id === currentTrackIdRef.current);
-      if (mode === 'all' || shuffleRef.current || idx < list.length - 1) {
-        playNext();
-      }
+      advanceTrack(true);
     });
     return unsubEnded;
-  }, [playNext]);
+  }, [advanceTrack, commitListeningPlay]);
 
   // Native Hardware Dynamic Island & Lock-Screen Media Session API integration
   useEffect(() => {
@@ -1108,18 +1383,20 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     document.documentElement.lang = settings.language;
   }, [settings.language]);
 
-  // Sync Obsidian Black / Light Studio theme to document root, <meta theme-color>, and Android status bar
+  // Sync Obsidian Black / Light Studio theme & Liquid Glass button mode to document root
   useEffect(() => {
     if (typeof document === 'undefined') return;
     const isBlack = settings.theme === 'black';
     document.documentElement.classList.toggle('theme-black', isBlack);
     document.body.classList.toggle('theme-black', isBlack);
+    document.documentElement.classList.toggle('theme-liquid-glass', Boolean(settings.liquidGlass));
+    document.body.classList.toggle('theme-liquid-glass', Boolean(settings.liquidGlass));
     const metaTheme = document.querySelector('meta[name="theme-color"]');
     if (metaTheme) {
       metaTheme.setAttribute('content', isBlack ? '#060608' : '#F7F7F8');
     }
     void setNativeStatusBarTheme(settings.theme);
-  }, [settings.theme]);
+  }, [settings.theme, settings.liquidGlass]);
 
   // Native Android ForegroundService + System Dynamic Island / Lock Screen MediaSession sync
   useEffect(() => {
@@ -1282,12 +1559,12 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
                 merged.push(t);
               }
             }
-            if (!currentTrackIdRef.current && merged.length > 0) {
-              setCurrentTrackId(merged[0].id);
-              audioEngine.loadTrack(merged[0], false);
-            }
             return merged;
           });
+          if (!currentTrackIdRef.current && persisted.length > 0) {
+            setCurrentTrackId(persisted[0].id);
+            audioEngine.loadTrack(persisted[0], false);
+          }
         }
       }
 
@@ -1342,20 +1619,24 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     void refreshBackend();
   }, [refreshBackend]);
 
-  // Start real MP3 download via on-device Android yt-dlp, companion server, OR graceful static-host browser mode
+  // Start real MP3 or MP4 Video download via on-device Android yt-dlp, companion server, OR browser mode
   const startClipboardDownload = useCallback(
-    async (rawUrl: string) => {
+    async (rawUrl: string, formatOverride?: DownloadFormat) => {
       const cleanUrl = extractHttpUrl(rawUrl);
       if (!cleanUrl) {
-        pushToast('Paste a valid http(s) link (YouTube, TikTok, SoundCloud, or .mp3)', 'warning');
+        pushToast('Paste a valid http(s) link (YouTube, TikTok, SoundCloud, .mp3, or .mp4)', 'warning');
         return;
       }
+
+      const isDirectAudio = DIRECT_AUDIO_URL_RE.test(cleanUrl);
+      const isDirectVideo = DIRECT_VIDEO_URL_RE.test(cleanUrl);
+      const requestedFormat: DownloadFormat =
+        formatOverride ?? (isDirectVideo ? 'video' : downloadFormatRef.current);
 
       const { apiBase, isCloudDefault } = resolveEffectiveApi(
         undefined,
         settingsRef.current.apiBaseUrl,
       );
-      const isDirectAudio = DIRECT_AUDIO_URL_RE.test(cleanUrl);
 
       // Standalone Android APK: run embedded on-device yt-dlp + ffmpeg directly on the phone!
       if (isNativeAndroid() && !apiBase) {
@@ -1367,7 +1648,11 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             url: cleanUrl,
             status: 'fetching',
             progress: 8,
-            stage: 'Resolving YouTube / TikTok stream on device...',
+            stage:
+              requestedFormat === 'video'
+                ? 'Resolving MP4 video edit on device...'
+                : 'Resolving YouTube / TikTok stream on device...',
+            format: requestedFormat,
             createdAt,
           },
           ...prev.slice(0, 11),
@@ -1378,6 +1663,7 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             url: cleanUrl,
             jobId,
             downloadQuality: settingsRef.current.downloadQuality,
+            format: requestedFormat,
           });
 
           nativeDownloadIdsRef.current.add(downloadedTrack.id);
@@ -1388,6 +1674,7 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           setTracks(nextTracks);
           saveStoredNativeDownloads(nextTracks, nativeDownloadIdsRef.current);
 
+          const isVideoEdit = downloadedTrack.mediaKind === 'video';
           setDownloadJobs((prev) =>
             prev.map((j) =>
               j.id === jobId
@@ -1395,7 +1682,7 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
                     ...j,
                     status: 'done',
                     progress: 100,
-                    stage: 'Saved 320kbps MP3 to phone',
+                    stage: isVideoEdit ? 'Saved MP4 video edit to phone' : 'Saved 320kbps MP3 to phone',
                     title: downloadedTrack.title,
                     artist: downloadedTrack.artist,
                     thumbnail: downloadedTrack.coverUrl,
@@ -1414,7 +1701,9 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
           addNotification({
             title: `Downloaded ${downloadedTrack.title}`,
-            description: `${downloadedTrack.artist} · Extracted on-device & saved to Music/YOUR MUSIC`,
+            description: isVideoEdit
+              ? `${downloadedTrack.artist} · Video edit saved to Movies/YOUR MUSIC`
+              : `${downloadedTrack.artist} · Extracted on-device & saved to Music/YOUR MUSIC`,
             type: 'download',
             trackId: downloadedTrack.id,
           });
@@ -1422,6 +1711,7 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
           if (settingsRef.current.autoPlayDownloaded || !currentTrackIdRef.current) {
             setCurrentTrackId(downloadedTrack.id);
+            setDeckVideoMode(isVideoEdit);
             setLoopAState(null);
             setLoopBState(null);
             audioEngine.loadTrack(downloadedTrack, settingsRef.current.autoPlayDownloaded);
@@ -1444,7 +1734,8 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       }
 
       if (!backendHealthRef.current.ok) {
-        if (isDirectAudio) {
+        if (isDirectAudio || isDirectVideo) {
+          const mediaKind: MediaKind = isDirectVideo ? 'video' : 'audio';
           const id = `direct-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
           const title = titleFromDirectUrl(cleanUrl);
           const createdAt = new Date().toISOString();
@@ -1453,16 +1744,18 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           const storedRecord: StoredLocalTrack = {
             id,
             title,
-            artist: 'Direct Audio Stream',
-            genre: 'Direct Audio',
+            artist: mediaKind === 'video' ? 'Direct Video Edit' : 'Direct Audio Stream',
+            genre: mediaKind === 'video' ? 'Video Edit' : 'Direct Audio',
             bpm: 0,
             duration: 185,
-            coverUrl: generateUniqueTrackCover(title, 'Direct Audio Stream'),
+            coverUrl: generateUniqueTrackCover(title, mediaKind === 'video' ? 'Video Edit' : 'Direct Audio Stream'),
             sourceType: 'direct',
             sourceUrl: cleanUrl,
             favorite: false,
             createdAt,
             peaks,
+            mimeType: mediaKind === 'video' ? 'video/mp4' : 'audio/mpeg',
+            mediaKind,
           };
 
           localVaultIdsRef.current.add(id);
@@ -1475,9 +1768,10 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             {
               id: `direct-job-${Date.now()}`,
               url: cleanUrl,
+              format: requestedFormat,
               status: 'done',
               progress: 100,
-              stage: 'Loaded direct audio stream',
+              stage: mediaKind === 'video' ? 'Loaded direct video edit' : 'Loaded direct audio stream',
               title: newTrack.title,
               artist: newTrack.artist,
               thumbnail: newTrack.coverUrl,
@@ -1489,7 +1783,10 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
           addNotification({
             title: `Added ${newTrack.title}`,
-            description: 'Direct audio stream saved to your Browser Vault.',
+            description:
+              mediaKind === 'video'
+                ? 'Direct video music edit saved to your Browser Vault.'
+                : 'Direct audio stream saved to your Browser Vault.',
             type: 'download',
             trackId: newTrack.id,
           });
@@ -1497,12 +1794,13 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
           if (settingsRef.current.autoPlayDownloaded || !currentTrackIdRef.current) {
             setCurrentTrackId(newTrack.id);
+            if (mediaKind === 'video') setDeckVideoMode(true);
             setLoopAState(null);
             setLoopBState(null);
             audioEngine.loadTrack(newTrack, settingsRef.current.autoPlayDownloaded);
           }
 
-          void probeAudioDuration(cleanUrl).then((realDur) => {
+          void probeMediaDuration(cleanUrl, mediaKind).then((realDur) => {
             if (!realDur) return;
             void updateLocalVaultTrack(id, { duration: realDur });
             setTracks((prev) =>
@@ -1513,11 +1811,12 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         }
 
         const companionHint =
-          'YouTube/SoundCloud MP3 extraction needs the companion YOUR MUSIC server (run "npm run server" locally or set a Backend URL in Settings). You can also upload local MP3/WAV files or paste direct .mp3 links right now!';
+          'YouTube/TikTok/SoundCloud extraction needs the companion YOUR MUSIC server (run "npm run server" locally or set a Backend URL in Settings). You can also upload local MP3/WAV/MP4 video edits or paste direct .mp3/.mp4 links right now!';
         setDownloadJobs((prev) => [
           {
             id: `hint-job-${Date.now()}`,
             url: cleanUrl,
+            format: requestedFormat,
             status: 'error',
             progress: 0,
             stage: 'Companion server required',
@@ -1527,7 +1826,7 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           ...prev.slice(0, 11),
         ]);
         pushToast(
-          'YouTube/SoundCloud needs the companion server — upload MP3/WAV or paste direct .mp3 links!',
+          'YouTube/TikTok needs the companion server — upload MP3/WAV/MP4 or paste direct .mp3/.mp4 links!',
           'warning',
         );
         return;
@@ -1537,9 +1836,13 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       const optimisticJob: DownloadJob = {
         id: tempId,
         url: cleanUrl,
+        format: requestedFormat,
         status: 'queued',
         progress: 4,
-        stage: 'Connecting to YOUR MUSIC downloader...',
+        stage:
+          requestedFormat === 'video'
+            ? 'Connecting to YOUR MUSIC video downloader...'
+            : 'Connecting to YOUR MUSIC downloader...',
         createdAt: new Date().toISOString(),
       };
       setDownloadJobs((prev) => [optimisticJob, ...prev.slice(0, 11)]);
@@ -1548,7 +1851,7 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         const res = await fetch(resolveApiUrl('/api/download', apiBase), {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ url: cleanUrl }),
+          body: JSON.stringify({ url: cleanUrl, format: requestedFormat }),
         });
 
         if (!res.ok) {
@@ -1629,9 +1932,12 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
                     ]);
                     if (audioRes.ok) {
                       const audioBlob = await audioRes.blob();
+                      const isVid = mappedTrack.mediaKind === 'video' || audioBlob.type.startsWith('video/');
                       const embeddedCover =
                         coverDataUrl ||
-                        (await extractEmbeddedAudioCover(audioBlob, `${mappedTrack.title}.mp3`)) ||
+                        (isVid
+                          ? await extractVideoThumbnail(audioBlob)
+                          : await extractEmbeddedAudioCover(audioBlob, `${mappedTrack.title}.mp3`)) ||
                         generateUniqueTrackCover(mappedTrack.title, mappedTrack.artist);
 
                       const storedRec: StoredLocalTrack = {
@@ -1649,8 +1955,9 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
                         createdAt: mappedTrack.createdAt,
                         peaks: mappedTrack.peaks,
                         fileBlob: audioBlob,
-                        fileName: `${mappedTrack.title}.mp3`,
-                        mimeType: audioBlob.type || 'audio/mpeg',
+                        fileName: isVid ? `${mappedTrack.title}.mp4` : `${mappedTrack.title}.mp3`,
+                        mimeType: audioBlob.type || (isVid ? 'video/mp4' : 'audio/mpeg'),
+                        mediaKind: isVid ? 'video' : 'audio',
                       };
                       localVaultIdsRef.current.add(storedRec.id);
                       await putLocalVaultTrack(storedRec);
@@ -1679,13 +1986,14 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
                 }));
                 addNotification({
                   title: `Downloaded ${finalTrack.title}`,
-                  description: `${finalTrack.artist} · Ready to spin or export .mp3`,
+                  description: `${finalTrack.artist} · Ready to spin or export ${finalTrack.mediaKind === 'video' ? '.mp4' : '.mp3'}`,
                   type: 'download',
                   trackId: finalTrack.id,
                 });
                 pushToast(`Ready in Vault: "${finalTrack.title}"`, 'success');
                 if (settingsRef.current.autoPlayDownloaded || !currentTrackIdRef.current) {
                   setCurrentTrackId(finalTrack.id);
+                  if (finalTrack.mediaKind === 'video') setDeckVideoMode(true);
                   setLoopAState(null);
                   setLoopBState(null);
                   audioEngine.loadTrack(finalTrack, settingsRef.current.autoPlayDownloaded);
@@ -1929,17 +2237,13 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     };
   }, [pushToast, startClipboardDownload]);
 
-  // Upload local MP3/WAV/M4A files (uses companion server when online, else persists directly to IndexedDB Browser Vault!)
+  // Upload local MP3/WAV/M4A audio OR MP4/WebM/MOV video music edits
   const uploadLocalFiles = useCallback(
     async (fileInput: FileList | File[]) => {
-      const files = Array.from(fileInput).filter(
-        (f) =>
-          f.type.startsWith('audio/') ||
-          /\.(mp3|wav|m4a|ogg|flac|aac|webm)$/i.test(f.name),
-      );
+      const files = Array.from(fileInput).filter((f) => isSupportedMediaFile(f));
 
       if (files.length === 0) {
-        pushToast('Please drop or select .mp3, .wav, .m4a, or .flac audio files', 'warning');
+        pushToast('Please drop or select .mp3, .wav, .m4a, .flac, or .mp4/.webm video files', 'warning');
         return;
       }
 
@@ -1951,9 +2255,17 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       let storedInBrowser = false;
 
       for (const file of files) {
-        const baseTitle = file.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').trim() || 'Local Audio';
-        const embeddedCover = await extractEmbeddedAudioCover(file, file.name);
-        const resolvedCover = embeddedCover || generateUniqueTrackCover(baseTitle, 'Browser Vault');
+        const isVideo = isVideoMimeOrName(file.type, file.name);
+        const mediaKind: MediaKind = isVideo ? 'video' : 'audio';
+        const baseTitle =
+          file.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').trim() ||
+          (isVideo ? 'Video Edit' : 'Local Audio');
+        const embeddedCover = isVideo
+          ? await extractVideoThumbnail(file)
+          : await extractEmbeddedAudioCover(file, file.name);
+        const resolvedCover =
+          embeddedCover ||
+          generateUniqueTrackCover(baseTitle, isVideo ? 'Video Edit' : 'Browser Vault');
 
         // Only upload local files to a private local/self-hosted server — keep public cloud uploads 100% private in browser IndexedDB!
         if (backendHealthRef.current.ok && !isCloudDefault && !isNativeAndroid()) {
@@ -1961,7 +2273,7 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             const res = await fetch(resolveApiUrl('/api/upload', apiBase), {
               method: 'POST',
               headers: {
-                'Content-Type': file.type || 'audio/mpeg',
+                'Content-Type': file.type || (isVideo ? 'video/mp4' : 'audio/mpeg'),
                 'X-File-Name': encodeURIComponent(file.name),
               },
               body: file,
@@ -1972,6 +2284,7 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
               const mapped = mapBackendTrack(payload.track, apiBase);
               const track: StudioTrack = {
                 ...mapped,
+                mediaKind,
                 coverUrl: embeddedCover || mapped.coverUrl || resolvedCover,
               };
               lastCreated = track;
@@ -1997,8 +2310,8 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         const storedRecord: StoredLocalTrack = {
           id,
           title: baseTitle,
-          artist: 'Browser Vault',
-          genre: 'Local Audio',
+          artist: isVideo ? 'Video Music Edit' : 'Browser Vault',
+          genre: isVideo ? 'Video Edit' : 'Local Audio',
           bpm: 0,
           duration: 180,
           coverUrl: resolvedCover,
@@ -2009,7 +2322,8 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           peaks,
           fileBlob: file,
           fileName: file.name,
-          mimeType: file.type || 'audio/mpeg',
+          mimeType: file.type || (isVideo ? 'video/mp4' : 'audio/mpeg'),
+          mediaKind,
         };
 
         localVaultIdsRef.current.add(id);
@@ -2027,7 +2341,7 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         });
 
         if (track.audioUrl) {
-          void probeAudioDuration(track.audioUrl).then((realDur) => {
+          void probeMediaDuration(track.audioUrl, mediaKind).then((realDur) => {
             if (!realDur) return;
             void updateLocalVaultTrack(id, { duration: realDur });
             setTracks((prev) =>
@@ -2043,10 +2357,13 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             ? storedInBrowser
               ? `Saved "${lastCreated.title}" to offline Browser Vault`
               : `Loaded "${lastCreated.title}" onto YOUR MUSIC Deck`
-            : `Imported ${files.length} audio tracks into Vault`,
+            : `Imported ${files.length} media files into Vault`,
           'success',
         );
         setCurrentTrackId(lastCreated.id);
+        if (lastCreated.mediaKind === 'video') {
+          setDeckVideoMode(true);
+        }
         setLoopAState(null);
         setLoopBState(null);
         audioEngine.loadTrack(lastCreated, true);
@@ -2237,6 +2554,23 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
       setDownloadJobs((prev) => prev.filter((j) => j.track?.id !== trackId));
 
+      // Prune deleted track from custom playlists, Up Next queue, listening history, and back stack
+      const pruned = pruneTrackFromLibraryState({
+        trackId,
+        playlists: playlistsRef.current,
+        queue: upNextQueueRef.current,
+        stats: listeningStatsRef.current,
+        backHistory: backHistoryRef.current,
+      });
+      setPlaylists(pruned.playlists);
+      saveStoredPlaylists(pruned.playlists);
+      setUpNextQueue(pruned.queue);
+      saveStoredUpNextQueue(pruned.queue);
+      setListeningStats(pruned.stats);
+      saveStoredListeningStats(pruned.stats);
+      backHistoryRef.current = pruned.backHistory;
+      setPlaylistPickerTrackId((prev) => (prev === trackId ? null : prev));
+
       if (currentTrackIdRef.current === trackId) {
         audioEngine.stop();
         setLoopAState(null);
@@ -2300,21 +2634,356 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     }
   }, []);
 
-  // Filtered vault tracks (matches title, artist, genre, folder, and sourceType)
+  // Filtered vault tracks (matches title, artist, genre, folder, mediaKind, and sourceType)
   const filteredTracks = useMemo(() => {
     const q = vaultSearch.trim().toLowerCase();
     return tracks.filter((t) => {
       if (vaultFilter === 'Favorites' && !t.favorite) return false;
+      if (vaultFilter === 'Videos' && t.mediaKind !== 'video') return false;
+      if (vaultFilter === 'MP3s' && t.mediaKind === 'video') return false;
       if (!q) return true;
       return (
         t.title.toLowerCase().includes(q) ||
         t.artist.toLowerCase().includes(q) ||
         t.genre.toLowerCase().includes(q) ||
         (t.folder ? t.folder.toLowerCase().includes(q) : false) ||
-        t.sourceType.toLowerCase().includes(q)
+        t.sourceType.toLowerCase().includes(q) ||
+        (t.mediaKind === 'video' && 'video mp4 edit'.includes(q))
       );
     });
   }, [tracks, vaultFilter, vaultSearch]);
+
+  // ---------------------------------------------------------------------------
+  // Custom Playlists, Editable Up Next Queue & Smart Mixes Actions
+  // ---------------------------------------------------------------------------
+  const createPlaylist = useCallback(
+    (name: string, initialTrackIds: string[] = []): UserPlaylist | null => {
+      const cleaned = name.trim();
+      if (!cleaned) return null;
+      const created = createPlaylistRecord(cleaned, initialTrackIds);
+      setPlaylists((prev) => {
+        const next = [created, ...prev];
+        saveStoredPlaylists(next);
+        return next;
+      });
+      pushToast(`Created playlist "${created.name}"`, 'success');
+      return created;
+    },
+    [pushToast],
+  );
+
+  const renamePlaylist = useCallback(
+    (playlistId: string, nextName: string) => {
+      const cleaned = nextName.trim();
+      if (!cleaned) return;
+      setPlaylists((prev) => {
+        const next = renamePlaylistRecord(prev, playlistId, cleaned);
+        saveStoredPlaylists(next);
+        return next;
+      });
+      setActivePlaybackSource((prev) =>
+        prev.type === 'playlist' && prev.id === playlistId ? { ...prev, label: cleaned } : prev,
+      );
+      pushToast(`Renamed playlist to "${cleaned}"`, 'info');
+    },
+    [pushToast],
+  );
+
+  const deletePlaylist = useCallback(
+    (playlistId: string) => {
+      const target = playlistsRef.current.find((p) => p.id === playlistId);
+      setPlaylists((prev) => {
+        const next = deletePlaylistRecord(prev, playlistId);
+        saveStoredPlaylists(next);
+        return next;
+      });
+      setSelectedPlaylistId((prev) => (prev === playlistId ? null : prev));
+      setActivePlaybackSource((prev) =>
+        prev.type === 'playlist' && prev.id === playlistId
+          ? { type: 'vault', label: 'Vault' }
+          : prev,
+      );
+      if (target) {
+        pushToast(`Deleted playlist "${target.name}"`, 'info');
+      }
+    },
+    [pushToast],
+  );
+
+  const addTrackToPlaylist = useCallback(
+    (playlistId: string, trackId: string) => {
+      const pl = playlistsRef.current.find((p) => p.id === playlistId);
+      const track = tracksRef.current.find((t) => t.id === trackId);
+      if (!pl || !track) return;
+      const { playlists: next, added } = addTrackToPlaylistRecord(
+        playlistsRef.current,
+        playlistId,
+        trackId,
+      );
+      if (!added) {
+        pushToast(`"${track.title}" is already in "${pl.name}"`, 'info');
+        return;
+      }
+      setPlaylists(next);
+      saveStoredPlaylists(next);
+      pushToast(`Added "${track.title}" to "${pl.name}"`, 'success');
+    },
+    [pushToast],
+  );
+
+  const removeTrackFromPlaylist = useCallback(
+    (playlistId: string, trackId: string) => {
+      setPlaylists((prev) => {
+        const next = removeTrackFromPlaylistRecord(prev, playlistId, trackId);
+        saveStoredPlaylists(next);
+        return next;
+      });
+    },
+    [],
+  );
+
+  const toggleTrackInPlaylist = useCallback(
+    (playlistId: string, trackId: string) => {
+      const pl = playlistsRef.current.find((p) => p.id === playlistId);
+      const track = tracksRef.current.find((t) => t.id === trackId);
+      if (!pl || !track) return;
+      const { playlists: next, present } = toggleTrackInPlaylistRecord(
+        playlistsRef.current,
+        playlistId,
+        trackId,
+      );
+      setPlaylists(next);
+      saveStoredPlaylists(next);
+      pushToast(
+        present ? `Added "${track.title}" to "${pl.name}"` : `Removed from "${pl.name}"`,
+        present ? 'success' : 'info',
+      );
+    },
+    [pushToast],
+  );
+
+  const movePlaylistTrack = useCallback(
+    (playlistId: string, index: number, direction: 'up' | 'down') => {
+      setPlaylists((prev) => {
+        const next = reorderPlaylistTrack(prev, playlistId, index, direction);
+        saveStoredPlaylists(next);
+        return next;
+      });
+    },
+    [],
+  );
+
+  const playPlaylist = useCallback(
+    (playlistId: string, options?: { startTrackId?: string; shuffle?: boolean }) => {
+      const pl = playlistsRef.current.find((p) => p.id === playlistId);
+      if (!pl) return;
+      const validIds = new Set(tracksRef.current.map((t) => t.id));
+      const resolvedIds = pl.trackIds.filter((id) => validIds.has(id));
+      if (resolvedIds.length === 0) {
+        pushToast(`"${pl.name}" has no tracks yet`, 'info');
+        return;
+      }
+
+      if (typeof options?.shuffle === 'boolean') {
+        setShuffle(options.shuffle);
+      }
+
+      const startId =
+        options?.startTrackId && resolvedIds.includes(options.startTrackId)
+          ? options.startTrackId
+          : options?.shuffle && resolvedIds.length > 1
+            ? resolvedIds[Math.floor(Math.random() * resolvedIds.length)]
+            : resolvedIds[0];
+
+      selectTrack(startId, true, {
+        type: 'playlist',
+        id: pl.id,
+        label: pl.name,
+        trackIds: resolvedIds,
+      });
+    },
+    [pushToast, selectTrack],
+  );
+
+  const queuePlaylist = useCallback(
+    (playlistId: string) => {
+      const pl = playlistsRef.current.find((p) => p.id === playlistId);
+      if (!pl) return;
+      const validIds = new Set(tracksRef.current.map((t) => t.id));
+      const resolvedIds = pl.trackIds.filter((id) => validIds.has(id));
+      if (resolvedIds.length === 0) return;
+      setUpNextQueue((prev) => {
+        const next = enqueueBatchToQueue(prev, resolvedIds);
+        saveStoredUpNextQueue(next);
+        return next;
+      });
+      pushToast(`Queued ${resolvedIds.length} tracks from "${pl.name}"`, 'success');
+    },
+    [pushToast],
+  );
+
+  const openPlaylistPicker = useCallback((trackId: string) => {
+    setPlaylistPickerTrackId(trackId);
+  }, []);
+
+  const closePlaylistPicker = useCallback(() => {
+    setPlaylistPickerTrackId(null);
+  }, []);
+
+  const playTrackNext = useCallback(
+    (trackId: string) => {
+      const track = tracksRef.current.find((t) => t.id === trackId);
+      if (!track) return;
+      setUpNextQueue((prev) => {
+        const next = enqueuePlayNext(prev, trackId);
+        saveStoredUpNextQueue(next);
+        return next;
+      });
+      pushToast(`Playing next: "${track.title}"`, 'success');
+    },
+    [pushToast],
+  );
+
+  const addTrackToQueue = useCallback(
+    (trackId: string) => {
+      const track = tracksRef.current.find((t) => t.id === trackId);
+      if (!track) return;
+      setUpNextQueue((prev) => {
+        const next = enqueueAddToQueue(prev, trackId);
+        saveStoredUpNextQueue(next);
+        return next;
+      });
+      pushToast(`Added "${track.title}" to Up Next`, 'success');
+    },
+    [pushToast],
+  );
+
+  const removeQueueItem = useCallback((uid: string) => {
+    setUpNextQueue((prev) => {
+      const next = removeQueueEntry(prev, uid);
+      saveStoredUpNextQueue(next);
+      return next;
+    });
+  }, []);
+
+  const moveQueueItem = useCallback((index: number, direction: 'up' | 'down') => {
+    setUpNextQueue((prev) => {
+      const next = reorderQueueEntry(prev, index, direction);
+      saveStoredUpNextQueue(next);
+      return next;
+    });
+  }, []);
+
+  const clearUpNextQueue = useCallback(() => {
+    setUpNextQueue([]);
+    saveStoredUpNextQueue([]);
+    pushToast('Cleared Up Next queue', 'info');
+  }, [pushToast]);
+
+  const playQueueItemNow = useCallback(
+    (uid: string) => {
+      const entry = upNextQueueRef.current.find((e) => e.uid === uid);
+      if (!entry) return;
+      setUpNextQueue((prev) => {
+        const next = removeQueueEntry(prev, uid);
+        saveStoredUpNextQueue(next);
+        return next;
+      });
+      selectTrack(entry.trackId, true);
+    },
+    [selectTrack],
+  );
+
+  const saveQueueAsPlaylist = useCallback(
+    (name?: string): UserPlaylist | null => {
+      const validIds = new Set(tracksRef.current.map((t) => t.id));
+      const ids: string[] = [];
+      if (currentTrackIdRef.current && validIds.has(currentTrackIdRef.current)) {
+        ids.push(currentTrackIdRef.current);
+      }
+      for (const item of upNextQueueRef.current) {
+        if (validIds.has(item.trackId) && !ids.includes(item.trackId)) {
+          ids.push(item.trackId);
+        }
+      }
+      if (ids.length === 0) return null;
+      const defaultName =
+        name?.trim() || `Queue Session ${new Date().toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}`;
+      return createPlaylist(defaultName, ids);
+    },
+    [createPlaylist],
+  );
+
+  const getSmartMixTracks = useCallback(
+    (mixId: SmartMixId): StudioTrack[] => resolveSmartMixTracks(mixId, tracks, listeningStats),
+    [tracks, listeningStats],
+  );
+
+  const playSmartMix = useCallback(
+    (mixId: SmartMixId, options?: { startTrackId?: string; shuffle?: boolean }) => {
+      const mixTracks = resolveSmartMixTracks(mixId, tracksRef.current, listeningStatsRef.current);
+      if (mixTracks.length === 0) return;
+
+      if (typeof options?.shuffle === 'boolean') {
+        setShuffle(options.shuffle);
+      }
+
+      const ids = mixTracks.map((t) => t.id);
+      const startId =
+        options?.startTrackId && ids.includes(options.startTrackId)
+          ? options.startTrackId
+          : options?.shuffle && ids.length > 1
+            ? ids[Math.floor(Math.random() * ids.length)]
+            : ids[0];
+
+      const labelMap: Record<SmartMixId, string> = {
+        recent: 'Recently Played',
+        'most-played': 'Most Played',
+        favorites: 'Favorites Mix',
+      };
+
+      selectTrack(startId, true, {
+        type: 'smart-mix',
+        id: mixId,
+        label: labelMap[mixId],
+        trackIds: ids,
+      });
+    },
+    [selectTrack],
+  );
+
+  const queueSmartMix = useCallback(
+    (mixId: SmartMixId) => {
+      const mixTracks = resolveSmartMixTracks(mixId, tracksRef.current, listeningStatsRef.current);
+      if (mixTracks.length === 0) return;
+      setUpNextQueue((prev) => {
+        const next = enqueueBatchToQueue(
+          prev,
+          mixTracks.map((t) => t.id),
+        );
+        saveStoredUpNextQueue(next);
+        return next;
+      });
+      pushToast(`Queued ${mixTracks.length} tracks from Smart Mix`, 'success');
+    },
+    [pushToast],
+  );
+
+  const clearListeningHistory = useCallback(() => {
+    setListeningStats(EMPTY_LISTENING_STATS);
+    saveStoredListeningStats(EMPTY_LISTENING_STATS);
+    pushToast('Cleared listening history & play counts', 'info');
+  }, [pushToast]);
+
+  const upcomingContextTrackIds = useMemo(() => {
+    const contextIds = getActiveSourceTrackIds(
+      tracks,
+      playlists,
+      listeningStats,
+      activePlaybackSource,
+    );
+    return buildUpcomingContextTrackIds(contextIds, currentTrackId, repeatMode, 16);
+  }, [tracks, playlists, listeningStats, activePlaybackSource, currentTrackId, repeatMode]);
 
   // Transport controls
   const togglePlay = useCallback(() => {
@@ -2430,6 +3099,14 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     });
   }, []);
 
+  const toggleLiquidGlass = useCallback(() => {
+    setSettings((prev) => {
+      const next = { ...prev, liquidGlass: !prev.liquidGlass };
+      saveStoredSettings(next);
+      return next;
+    });
+  }, []);
+
   const setLanguage = useCallback((lang: AppLanguage) => {
     setSettings((prev) => {
       if (prev.language === lang) return prev;
@@ -2469,6 +3146,43 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       toggleFavorite,
       uploadLocalFiles,
 
+      vaultMode,
+      setVaultMode,
+      playlists,
+      selectedPlaylistId,
+      setSelectedPlaylistId,
+      createPlaylist,
+      renamePlaylist,
+      deletePlaylist,
+      addTrackToPlaylist,
+      removeTrackFromPlaylist,
+      toggleTrackInPlaylist,
+      movePlaylistTrack,
+      playPlaylist,
+      queuePlaylist,
+      playlistPickerTrackId,
+      openPlaylistPicker,
+      closePlaylistPicker,
+
+      upNextQueue,
+      upcomingContextTrackIds,
+      activePlaybackSource,
+      queueDrawerOpen,
+      setQueueDrawerOpen,
+      playTrackNext,
+      addTrackToQueue,
+      removeQueueItem,
+      moveQueueItem,
+      clearUpNextQueue,
+      playQueueItemNow,
+      saveQueueAsPlaylist,
+
+      listeningStats,
+      getSmartMixTracks,
+      playSmartMix,
+      queueSmartMix,
+      clearListeningHistory,
+
       isScanningDevice,
       scanDeviceMusic,
 
@@ -2476,6 +3190,8 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       openTrackContextMenu,
       closeTrackContextMenu,
 
+      downloadFormat,
+      setDownloadFormat,
       downloadJobs,
       startClipboardDownload,
       pasteFromClipboard,
@@ -2514,6 +3230,8 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
       visualizerMode,
       setVisualizerMode,
+      deckVideoMode,
+      setDeckVideoMode,
       stageModeOpen,
       setStageModeOpen,
 
@@ -2535,6 +3253,7 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       settings,
       updateSettings,
       toggleTheme,
+      toggleLiquidGlass,
       language: settings.language,
       setLanguage,
       toggleLanguage,
@@ -2555,11 +3274,43 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       deleteTrack,
       toggleFavorite,
       uploadLocalFiles,
+      vaultMode,
+      playlists,
+      selectedPlaylistId,
+      createPlaylist,
+      renamePlaylist,
+      deletePlaylist,
+      addTrackToPlaylist,
+      removeTrackFromPlaylist,
+      toggleTrackInPlaylist,
+      movePlaylistTrack,
+      playPlaylist,
+      queuePlaylist,
+      playlistPickerTrackId,
+      openPlaylistPicker,
+      closePlaylistPicker,
+      upNextQueue,
+      upcomingContextTrackIds,
+      activePlaybackSource,
+      queueDrawerOpen,
+      playTrackNext,
+      addTrackToQueue,
+      removeQueueItem,
+      moveQueueItem,
+      clearUpNextQueue,
+      playQueueItemNow,
+      saveQueueAsPlaylist,
+      listeningStats,
+      getSmartMixTracks,
+      playSmartMix,
+      queueSmartMix,
+      clearListeningHistory,
       isScanningDevice,
       scanDeviceMusic,
       trackContextMenu,
       openTrackContextMenu,
       closeTrackContextMenu,
+      downloadFormat,
       downloadJobs,
       startClipboardDownload,
       pasteFromClipboard,
@@ -2591,6 +3342,7 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       setLoopB,
       clearLoop,
       visualizerMode,
+      deckVideoMode,
       stageModeOpen,
       dsp,
       updateDsp,
@@ -2604,6 +3356,7 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       settings,
       updateSettings,
       toggleTheme,
+      toggleLiquidGlass,
       setLanguage,
       toggleLanguage,
       t,

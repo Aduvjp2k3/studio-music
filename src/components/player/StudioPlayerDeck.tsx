@@ -3,8 +3,10 @@ import {
   ClipboardPaste,
   Disc3,
   Download,
+  Film,
   FolderSearch,
   Heart,
+  ListMusic,
   Loader2,
   Maximize2,
   MoreVertical,
@@ -27,6 +29,8 @@ import type { TrackSourceType, VisualizerMode } from '../../types/studio';
 import { VinylTurntableCanvas } from './VinylTurntableCanvas';
 import { WaveformScrubber } from './WaveformScrubber';
 import { HardwareFxRack } from './HardwareFxRack';
+import { UpNextQueueDrawer } from './UpNextQueueDrawer';
+import { VideoDeckViewport } from './VideoDeckViewport';
 
 const VIZ_LABEL_KEY: Record<VisualizerMode, TranslationKey> = {
   vinyl: 'deck.vizVinyl',
@@ -37,12 +41,12 @@ const VIZ_LABEL_KEY: Record<VisualizerMode, TranslationKey> = {
 
 const SOURCE_BADGE: Record<TrackSourceType, { label: string; accent: string }> = {
   demo: { label: 'YOUR MUSIC', accent: 'border-[#FF5D0A]/35 bg-[#FF5D0A]/14 text-[#FF8C42]' },
-  youtube: { label: 'YT MP3', accent: 'border-red-500/35 bg-red-500/15 text-red-300' },
-  tiktok: { label: 'TIKTOK MP3', accent: 'border-pink-400/40 bg-pink-500/16 text-pink-300' },
-  soundcloud: { label: 'SC MP3', accent: 'border-orange-400/40 bg-orange-500/15 text-orange-300' },
-  direct: { label: 'DIRECT MP3', accent: 'border-emerald-400/35 bg-emerald-500/15 text-emerald-300' },
-  upload: { label: 'LOCAL AUDIO', accent: 'border-sky-400/35 bg-sky-500/15 text-sky-300' },
-  device: { label: 'DEVICE MP3', accent: 'border-amber-400/40 bg-amber-500/16 text-amber-300' },
+  youtube: { label: 'YT', accent: 'border-red-500/35 bg-red-500/15 text-red-300' },
+  tiktok: { label: 'TIKTOK', accent: 'border-pink-400/40 bg-pink-500/16 text-pink-300' },
+  soundcloud: { label: 'SC', accent: 'border-orange-400/40 bg-orange-500/15 text-orange-300' },
+  direct: { label: 'DIRECT', accent: 'border-emerald-400/35 bg-emerald-500/15 text-emerald-300' },
+  upload: { label: 'LOCAL', accent: 'border-sky-400/35 bg-sky-500/15 text-sky-300' },
+  device: { label: 'DEVICE', accent: 'border-amber-400/40 bg-amber-500/16 text-amber-300' },
 };
 
 const LED_COUNT = 12;
@@ -185,7 +189,13 @@ export const StudioPlayerDeck: React.FC = () => {
     toggleFavorite,
     visualizerMode,
     setVisualizerMode,
+    deckVideoMode,
+    setDeckVideoMode,
+    stageModeOpen,
     setStageModeOpen,
+    upNextQueue,
+    queueDrawerOpen,
+    setQueueDrawerOpen,
     dsp,
     pushToast,
     openTrackContextMenu,
@@ -202,25 +212,28 @@ export const StudioPlayerDeck: React.FC = () => {
   );
 
   const hasTrack = currentTrack !== null;
+  const isVideoTrack = currentTrack?.mediaKind === 'video';
+  const showingVideo = Boolean(isVideoTrack && deckVideoMode);
   const badge = currentTrack
     ? (SOURCE_BADGE[currentTrack.sourceType] ?? SOURCE_BADGE.upload)
     : { label: 'READY', accent: 'border-white/15 bg-white/[0.06] text-white/60' };
 
-  const handleSaveMp3 = () => {
+  const handleSaveMedia = () => {
     if (!currentTrack) {
-      pushToast('Deck is empty — upload an MP3 or paste an audio link first', 'info');
+      pushToast('Deck is empty — upload an MP3/MP4 or paste a link first', 'info');
       return;
     }
+    const ext = isVideoTrack ? 'mp4' : 'mp3';
     if (currentTrack.downloadUrl) {
       const link = document.createElement('a');
       link.href = currentTrack.downloadUrl;
-      link.download = `${currentTrack.title.replace(/[^a-zA-Z0-9_-]+/g, '_')}.mp3`;
+      link.download = `${currentTrack.title.replace(/[^a-zA-Z0-9_-]+/g, '_')}.${ext}`;
       document.body.appendChild(link);
       link.click();
       document.body.removeChild(link);
-      pushToast(`Saving "${currentTrack.title}.mp3"`, 'success');
+      pushToast(`Saving "${currentTrack.title}.${ext}"`, 'success');
     } else {
-      pushToast('Upload an MP3 or paste an audio link to export .mp3 files', 'info');
+      pushToast(`Upload a file or paste a link to export .${ext} files`, 'info');
     }
   };
 
@@ -251,24 +264,43 @@ export const StudioPlayerDeck: React.FC = () => {
             <span>{isPlaying ? t('deck.onAir') : t('deck.deckA')}</span>
           </span>
 
-          {/* Desktop/Tablet 4 Visualizer Mode Selector Pills */}
+          {/* Desktop/Tablet Visualizer Mode Selector Pills (+ Video tab when video track is loaded) */}
           <div
             role="tablist"
             aria-label="Visualizer Mode"
             className="hidden items-center gap-0.5 rounded-full border border-white/[0.07] bg-[#09090B] p-0.5 sm:flex"
           >
+            {isVideoTrack && (
+              <button
+                type="button"
+                role="tab"
+                aria-selected={showingVideo}
+                onClick={() => setDeckVideoMode(true)}
+                className={`inline-flex cursor-pointer items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-1 text-[11px] font-semibold transition ${
+                  showingVideo
+                    ? 'liquid-glass-accent bg-[#FF5D0A] text-white shadow-[0_3px_12px_rgba(255,93,10,0.42)]'
+                    : 'text-white/60 hover:text-white'
+                }`}
+              >
+                <Film className="h-3 w-3" />
+                <span>{t('deck.vizVideo')}</span>
+              </button>
+            )}
             {VISUALIZER_MODES.map((m) => {
-              const active = visualizerMode === m.id;
+              const active = !showingVideo && visualizerMode === m.id;
               return (
                 <button
                   key={m.id}
                   type="button"
                   role="tab"
                   aria-selected={active}
-                  onClick={() => setVisualizerMode(m.id)}
+                  onClick={() => {
+                    setDeckVideoMode(false);
+                    setVisualizerMode(m.id);
+                  }}
                   className={`cursor-pointer whitespace-nowrap rounded-full px-2.5 py-1 text-[11px] font-semibold transition ${
                     active
-                      ? 'bg-[#FF5D0A] text-white shadow-[0_3px_12px_rgba(255,93,10,0.42)]'
+                      ? 'liquid-glass-accent bg-[#FF5D0A] text-white shadow-[0_3px_12px_rgba(255,93,10,0.42)]'
                       : 'text-white/55 hover:text-white'
                   }`}
                 >
@@ -282,24 +314,24 @@ export const StudioPlayerDeck: React.FC = () => {
           <div className="flex items-center gap-1.5 sm:hidden">
             <button
               type="button"
-              onClick={handleSaveMp3}
+              onClick={handleSaveMedia}
               disabled={!hasTrack}
-              aria-label={t('deck.saveMp3')}
-              className={`inline-flex h-8 cursor-pointer items-center gap-1 rounded-full border px-2.5 text-[11px] font-semibold transition active:scale-95 disabled:cursor-not-allowed disabled:opacity-45 ${
+              aria-label={isVideoTrack ? t('deck.saveVideo') : t('deck.saveMp3')}
+              className={`liquid-glass-btn inline-flex h-8 cursor-pointer items-center gap-1 rounded-full border px-2.5 text-[11px] font-semibold transition active:scale-95 disabled:cursor-not-allowed disabled:opacity-45 touch-manipulation ${
                 currentTrack?.downloadUrl
                   ? 'border-[#FF5D0A]/50 bg-[#FF5D0A]/16 text-[#FF8C42]'
                   : 'border-white/10 bg-white/[0.04] text-white/80'
               }`}
             >
               <Download className="h-3.5 w-3.5" />
-              <span>.MP3</span>
+              <span>{isVideoTrack ? '.MP4' : '.MP3'}</span>
             </button>
 
             <button
               type="button"
               onClick={() => setStageModeOpen(true)}
               aria-label={t('deck.stage')}
-              className="inline-flex h-8 cursor-pointer items-center gap-1 rounded-full border border-white/10 bg-white/[0.05] px-2.5 text-[11px] font-semibold text-white/85 transition active:scale-95"
+              className="liquid-glass-btn inline-flex h-8 cursor-pointer items-center gap-1 rounded-full border border-white/10 bg-white/[0.05] px-2.5 text-[11px] font-semibold text-white/85 transition active:scale-95 touch-manipulation"
             >
               <Maximize2 className="h-3.5 w-3.5 text-[#FF5D0A]" />
               <span>{t('deck.stage')}</span>
@@ -307,25 +339,44 @@ export const StudioPlayerDeck: React.FC = () => {
           </div>
         </div>
 
-        {/* Mobile Horizontally Scrollable 4 Visualizer Mode Selector Rail with Right-Edge Fade */}
+        {/* Mobile Horizontally Scrollable Visualizer Mode Selector Rail with Right-Edge Fade */}
         <div className="relative sm:hidden">
           <div
             role="tablist"
             aria-label="Visualizer Mode Mobile"
             className="studio-scroll-x flex items-center gap-1 rounded-full border border-white/[0.07] bg-[#09090B] py-0.5 pr-7 pl-0.5"
           >
+            {isVideoTrack && (
+              <button
+                type="button"
+                role="tab"
+                aria-selected={showingVideo}
+                onClick={() => setDeckVideoMode(true)}
+                className={`inline-flex shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-full px-3 py-1.5 text-[11px] font-semibold transition touch-manipulation ${
+                  showingVideo
+                    ? 'liquid-glass-accent bg-[#FF5D0A] text-white shadow-[0_3px_12px_rgba(255,93,10,0.42)]'
+                    : 'text-white/60 hover:text-white'
+                }`}
+              >
+                <Film className="h-3 w-3" />
+                <span>{t('deck.vizVideo')}</span>
+              </button>
+            )}
             {VISUALIZER_MODES.map((m) => {
-              const active = visualizerMode === m.id;
+              const active = !showingVideo && visualizerMode === m.id;
               return (
                 <button
                   key={m.id}
                   type="button"
                   role="tab"
                   aria-selected={active}
-                  onClick={() => setVisualizerMode(m.id)}
-                  className={`shrink-0 cursor-pointer whitespace-nowrap rounded-full px-3 py-1.5 text-[11px] font-semibold transition ${
+                  onClick={() => {
+                    setDeckVideoMode(false);
+                    setVisualizerMode(m.id);
+                  }}
+                  className={`shrink-0 cursor-pointer whitespace-nowrap rounded-full px-3 py-1.5 text-[11px] font-semibold transition touch-manipulation ${
                     active
-                      ? 'bg-[#FF5D0A] text-white shadow-[0_3px_12px_rgba(255,93,10,0.42)]'
+                      ? 'liquid-glass-accent bg-[#FF5D0A] text-white shadow-[0_3px_12px_rgba(255,93,10,0.42)]'
                       : 'text-white/60 hover:text-white'
                   }`}
                 >
@@ -340,25 +391,27 @@ export const StudioPlayerDeck: React.FC = () => {
           />
         </div>
 
-        {/* Desktop/Tablet Right Actions: Save .MP3 + Cinema Stage Mode */}
+        {/* Desktop/Tablet Right Actions: Save .MP3/.MP4 + Cinema Stage Mode */}
         <div className="hidden items-center gap-1.5 sm:flex">
           <button
             type="button"
-            onClick={handleSaveMp3}
+            onClick={handleSaveMedia}
             disabled={!hasTrack}
             title={
               currentTrack?.downloadUrl
-                ? `${t('deck.saveMp3')}: ${currentTrack.title}`
-                : t('deck.saveMp3')
+                ? `${isVideoTrack ? t('deck.saveVideo') : t('deck.saveMp3')}: ${currentTrack.title}`
+                : isVideoTrack
+                  ? t('deck.saveVideo')
+                  : t('deck.saveMp3')
             }
-            className={`inline-flex h-8 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full border px-3 text-[11px] font-semibold transition active:scale-95 disabled:cursor-not-allowed disabled:opacity-45 ${
+            className={`liquid-glass-btn inline-flex h-8 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full border px-3 text-[11px] font-semibold transition active:scale-95 disabled:cursor-not-allowed disabled:opacity-45 ${
               currentTrack?.downloadUrl
                 ? 'border-[#FF5D0A]/50 bg-[#FF5D0A]/16 text-[#FF8C42] hover:bg-[#FF5D0A]/26'
                 : 'border-white/10 bg-white/[0.04] text-white/75 hover:border-white/20 hover:text-white'
             }`}
           >
             <Download className="h-3.5 w-3.5" />
-            <span>{t('deck.saveMp3')}</span>
+            <span>{isVideoTrack ? t('deck.saveVideo') : t('deck.saveMp3')}</span>
           </button>
 
           <button
@@ -366,7 +419,7 @@ export const StudioPlayerDeck: React.FC = () => {
             onClick={() => setStageModeOpen(true)}
             title={t('header.openCinemaStage')}
             aria-label={t('header.openCinemaStage')}
-            className="inline-flex h-8 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full border border-white/10 bg-white/[0.05] px-3 text-[11px] font-semibold text-white/85 transition hover:border-white/25 hover:bg-white/10 hover:text-white active:scale-95"
+            className="liquid-glass-btn inline-flex h-8 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full border border-white/10 bg-white/[0.05] px-3 text-[11px] font-semibold text-white/85 transition hover:border-white/25 hover:bg-white/10 hover:text-white active:scale-95"
           >
             <Maximize2 className="h-3.5 w-3.5 text-[#FF5D0A]" />
             <span>{t('deck.stage')}</span>
@@ -387,6 +440,12 @@ export const StudioPlayerDeck: React.FC = () => {
               >
                 {badge.label}
               </span>
+              {isVideoTrack && (
+                <span className="inline-flex items-center gap-1 rounded-full border border-[#FF5D0A]/40 bg-[#FF5D0A]/18 px-2 py-0.5 text-[9px] font-bold tracking-[0.08em] text-[#FF9259] uppercase">
+                  <Film className="h-2.5 w-2.5" />
+                  VIDEO
+                </span>
+              )}
               {currentTrack.bpm && currentTrack.bpm > 0 && (
                 <span className="rounded-full border border-white/10 bg-white/[0.05] px-2 py-0.5 text-[9.5px] font-medium tabular-nums text-white/65">
                   {Math.round(currentTrack.bpm * dsp.speed)} BPM
@@ -407,7 +466,7 @@ export const StudioPlayerDeck: React.FC = () => {
               type="button"
               onClick={() => void toggleFavorite(currentTrack.id)}
               aria-label={currentTrack.favorite ? 'Remove from favorites' : 'Add to favorites'}
-              className={`flex h-9 w-9 cursor-pointer items-center justify-center rounded-full border transition active:scale-90 ${
+              className={`liquid-glass-btn flex h-9 w-9 cursor-pointer items-center justify-center rounded-full border transition active:scale-90 touch-manipulation ${
                 currentTrack.favorite
                   ? 'border-[#FF5D0A]/50 bg-[#FF5D0A]/20 text-[#FF5D0A]'
                   : 'border-white/10 bg-white/[0.05] text-white/60 hover:text-white'
@@ -422,7 +481,7 @@ export const StudioPlayerDeck: React.FC = () => {
               type="button"
               onClick={(e) => openTrackContextMenu(currentTrack.id, e)}
               aria-label={`Track options for ${currentTrack.title}`}
-              className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-full border border-white/10 bg-white/[0.05] text-white/70 transition hover:text-white active:scale-90"
+              className="liquid-glass-btn flex h-9 w-9 cursor-pointer items-center justify-center rounded-full border border-white/10 bg-white/[0.05] text-white/70 transition hover:text-white active:scale-90 touch-manipulation"
             >
               <MoreVertical className="h-4 w-4" />
             </button>
@@ -430,28 +489,38 @@ export const StudioPlayerDeck: React.FC = () => {
         </div>
       )}
 
-      {/* Row 2: Sculptural Hardware Turntable & Spatial Visualizer Bay */}
+      {/* Row 2: Sculptural Hardware Turntable / Live Video Edit Viewport Bay */}
       <div className="studio-hardware-well relative h-[234px] overflow-hidden rounded-[22px] sm:h-[296px] lg:h-auto lg:min-h-[200px] lg:flex-1">
-        <VinylTurntableCanvas
-          mode={visualizerMode}
-          coverUrl={currentTrack?.coverUrl ?? null}
-          isPlaying={Boolean(hasTrack && isPlaying)}
-          speed={dsp.speed}
-          fxExpanded={fxOpen}
-          onScratchDelta={hasTrack ? nudgeScratch : undefined}
-          onTogglePlay={hasTrack ? togglePlay : undefined}
-        />
+        {showingVideo ? (
+          !stageModeOpen ? (
+            <VideoDeckViewport />
+          ) : (
+            <div className="flex h-full w-full items-center justify-center bg-[#070709] text-xs font-medium text-white/50">
+              Playing in Cinema Stage
+            </div>
+          )
+        ) : (
+          <VinylTurntableCanvas
+            mode={visualizerMode}
+            coverUrl={currentTrack?.coverUrl ?? null}
+            isPlaying={Boolean(hasTrack && isPlaying)}
+            speed={dsp.speed}
+            fxExpanded={fxOpen}
+            onScratchDelta={hasTrack ? nudgeScratch : undefined}
+            onTogglePlay={hasTrack ? togglePlay : undefined}
+          />
+        )}
 
-        {/* Desktop-only Corner Dark Scrim so Floating Track Plaque Stays Crisp (lg+ UNCHANGED) */}
-        {hasTrack && (
+        {/* Desktop-only Corner Dark Scrim so Floating Track Plaque Stays Crisp */}
+        {hasTrack && !showingVideo && (
           <div
             aria-hidden="true"
             className="pointer-events-none absolute top-0 left-0 z-10 hidden h-28 w-[68%] bg-gradient-to-br from-[#070709]/88 via-[#070709]/48 to-transparent lg:block"
           />
         )}
 
-        {/* Desktop-only Top-Left Floating Track Identity Glass Plaque (lg+ UNCHANGED) */}
-        {currentTrack && (
+        {/* Desktop-only Top-Left Floating Track Identity Glass Plaque (hidden when VideoDeckViewport renders its own clean HUD) */}
+        {currentTrack && !showingVideo && (
           <div
             onContextMenu={(e) => openTrackContextMenu(currentTrack.id, e)}
             title="Right-click for track options"
@@ -463,6 +532,12 @@ export const StudioPlayerDeck: React.FC = () => {
               >
                 {badge.label}
               </span>
+              {isVideoTrack && (
+                <span className="inline-flex items-center gap-1 rounded-full border border-[#FF5D0A]/40 bg-[#FF5D0A]/18 px-2 py-0.5 text-[9px] font-bold tracking-[0.08em] text-[#FF9259] uppercase">
+                  <Film className="h-2.5 w-2.5" />
+                  VIDEO
+                </span>
+              )}
               {currentTrack.bpm && currentTrack.bpm > 0 && (
                 <span className="rounded-full border border-white/10 bg-black/50 px-2 py-0.5 text-[9.5px] font-medium tabular-nums text-white/65 backdrop-blur-md">
                   {Math.round(currentTrack.bpm * dsp.speed)} BPM
@@ -498,11 +573,11 @@ export const StudioPlayerDeck: React.FC = () => {
           </div>
         )}
 
-        {/* Hidden File Picker for Direct Empty-Deck Upload */}
+        {/* Hidden File Picker for Direct Empty-Deck Upload (Audio + Video Edits) */}
         <input
           ref={fileInputRef}
           type="file"
-          accept="audio/*,.mp3,.wav,.m4a,.ogg,.flac"
+          accept="audio/*,video/*,.mp3,.wav,.m4a,.ogg,.flac,.mp4,.webm,.mov,.m4v"
           multiple
           onChange={handleEmptyUploadChange}
           className="hidden"
@@ -528,7 +603,7 @@ export const StudioPlayerDeck: React.FC = () => {
                 type="button"
                 disabled={isScanningDevice}
                 onClick={() => void scanDeviceMusic()}
-                className="inline-flex min-h-[38px] cursor-pointer items-center gap-1.5 rounded-full bg-gradient-to-b from-[#FF6E24] to-[#E84900] px-4 py-1.5 text-[12px] font-semibold text-white shadow-[0_6px_20px_rgba(255,93,10,0.42)] transition hover:brightness-105 active:scale-95 disabled:cursor-wait disabled:opacity-80"
+                className="liquid-glass-accent inline-flex min-h-[38px] cursor-pointer items-center gap-1.5 rounded-full bg-gradient-to-b from-[#FF6E24] to-[#E84900] px-4 py-1.5 text-[12px] font-semibold text-white shadow-[0_6px_20px_rgba(255,93,10,0.42)] transition hover:brightness-105 active:scale-95 disabled:cursor-wait disabled:opacity-80 touch-manipulation"
               >
                 {isScanningDevice ? (
                   <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -540,7 +615,7 @@ export const StudioPlayerDeck: React.FC = () => {
               <button
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
-                className="inline-flex min-h-[38px] cursor-pointer items-center gap-1.5 rounded-full border border-white/15 bg-white/[0.08] px-3.5 py-1.5 text-[12px] font-semibold text-white/90 backdrop-blur-md transition hover:border-white/25 hover:bg-white/14 active:scale-95"
+                className="liquid-glass-btn inline-flex min-h-[38px] cursor-pointer items-center gap-1.5 rounded-full border border-white/15 bg-white/[0.08] px-3.5 py-1.5 text-[12px] font-semibold text-white/90 backdrop-blur-md transition hover:border-white/25 hover:bg-white/14 active:scale-95 touch-manipulation"
               >
                 <Upload className="h-3.5 w-3.5 text-[#FF8C42]" />
                 <span>{t('deck.uploadFiles')}</span>
@@ -548,7 +623,7 @@ export const StudioPlayerDeck: React.FC = () => {
               <button
                 type="button"
                 onClick={() => void pasteFromClipboard()}
-                className="inline-flex min-h-[38px] cursor-pointer items-center gap-1.5 rounded-full border border-white/15 bg-white/[0.08] px-3.5 py-1.5 text-[12px] font-semibold text-white/90 backdrop-blur-md transition hover:border-white/25 hover:bg-white/14 active:scale-95"
+                className="liquid-glass-btn inline-flex min-h-[38px] cursor-pointer items-center gap-1.5 rounded-full border border-white/15 bg-white/[0.08] px-3.5 py-1.5 text-[12px] font-semibold text-white/90 backdrop-blur-md transition hover:border-white/25 hover:bg-white/14 active:scale-95 touch-manipulation"
               >
                 <ClipboardPaste className="h-3.5 w-3.5 text-[#FF8C42]" />
                 <span>{t('deck.pasteLink')}</span>
@@ -557,16 +632,16 @@ export const StudioPlayerDeck: React.FC = () => {
           </div>
         )}
 
-        {/* Bottom-Left Subtle Tactile Hint (Mobile Touch Copy on < lg, Desktop Copy on lg+) */}
-        {hasTrack && visualizerMode === 'vinyl' && (
+        {/* Bottom-Left Subtle Tactile Hint (only in Vinyl mode) */}
+        {hasTrack && !showingVideo && visualizerMode === 'vinyl' && (
           <span className="pointer-events-none absolute bottom-2 left-3 z-20 text-[9.5px] font-medium tracking-wide text-white/40 sm:bottom-2.5 sm:left-3.5 sm:text-[10px]">
             <span className="lg:hidden">{t('deck.swipeScratch')}</span>
             <span className="hidden lg:inline">{t('deck.scratchHint')}</span>
           </span>
         )}
 
-        {/* Right-Edge 60fps Stereo LED VU Meters (shown when a track is loaded so empty mobile prompt stays centered & unobstructed) */}
-        {hasTrack && <StereoVuMeters />}
+        {/* Right-Edge 60fps Stereo LED VU Meters (hidden during video playback so the video frame stays unobstructed) */}
+        {hasTrack && !showingVideo && <StereoVuMeters />}
       </div>
 
       {/* Row 3: Interactive Peak Waveform Scrubber + A–B Loop Slicer */}
@@ -586,7 +661,7 @@ export const StudioPlayerDeck: React.FC = () => {
               aria-label="Toggle shuffle"
               aria-pressed={shuffle}
               title={shuffle ? 'Shuffle On' : 'Shuffle Off'}
-              className={`relative flex h-10 w-10 cursor-pointer items-center justify-center rounded-full border transition active:scale-95 sm:h-9 sm:w-9 ${
+              className={`liquid-glass-btn relative flex h-10 w-10 cursor-pointer items-center justify-center rounded-full border transition active:scale-95 touch-manipulation sm:h-9 sm:w-9 ${
                 shuffle
                   ? 'border-[#FF5D0A]/60 bg-[#FF5D0A]/18 text-[#FF7D36]'
                   : 'border-white/[0.08] bg-[#16161A] text-white/60 hover:border-white/20 hover:text-white'
@@ -603,7 +678,7 @@ export const StudioPlayerDeck: React.FC = () => {
               onClick={cycleRepeat}
               aria-label={`Repeat mode: ${repeatMode}`}
               title={`Repeat: ${repeatMode}`}
-              className={`relative hidden h-9 w-9 cursor-pointer items-center justify-center rounded-full border transition active:scale-95 sm:flex ${
+              className={`liquid-glass-btn relative hidden h-9 w-9 cursor-pointer items-center justify-center rounded-full border transition active:scale-95 sm:flex ${
                 repeatMode !== 'off'
                   ? 'border-[#FF5D0A]/60 bg-[#FF5D0A]/18 text-[#FF7D36]'
                   : 'border-white/[0.08] bg-[#16161A] text-white/60 hover:border-white/20 hover:text-white'
@@ -628,7 +703,7 @@ export const StudioPlayerDeck: React.FC = () => {
               onClick={playPrev}
               aria-label="Previous track"
               title="Previous track"
-              className="flex h-10 w-10 cursor-pointer items-center justify-center rounded-full border border-white/[0.08] bg-[#17171B] text-white/85 transition hover:border-white/25 hover:bg-[#222228] hover:text-white active:scale-95 disabled:cursor-not-allowed disabled:opacity-40 sm:h-9 sm:w-9"
+              className="liquid-glass-btn flex h-10 w-10 cursor-pointer items-center justify-center rounded-full border border-white/[0.08] bg-[#17171B] text-white/85 transition hover:border-white/25 hover:bg-[#222228] hover:text-white active:scale-95 disabled:cursor-not-allowed disabled:opacity-40 touch-manipulation sm:h-9 sm:w-9"
             >
               <SkipBack className="h-4 w-4 fill-current" />
             </button>
@@ -639,7 +714,7 @@ export const StudioPlayerDeck: React.FC = () => {
               onClick={togglePlay}
               aria-label={isPlaying ? 'Pause playback' : 'Start playback'}
               title={isPlaying ? 'Pause (Space)' : 'Play (Space)'}
-              className="flex h-12 w-12 cursor-pointer items-center justify-center rounded-full bg-gradient-to-b from-[#FF6E24] to-[#E84900] text-white shadow-[0_8px_24px_rgba(255,93,10,0.48),inset_0_1px_1px_rgba(255,255,255,0.35)] transition hover:scale-[1.04] hover:from-[#FF7A34] hover:to-[#F25000] active:scale-95 disabled:cursor-not-allowed disabled:opacity-45 sm:h-11 sm:w-11"
+              className="liquid-glass-accent flex h-12 w-12 cursor-pointer items-center justify-center rounded-full bg-gradient-to-b from-[#FF6E24] to-[#E84900] text-white shadow-[0_8px_24px_rgba(255,93,10,0.48),inset_0_1px_1px_rgba(255,255,255,0.35)] transition hover:scale-[1.04] hover:from-[#FF7A34] hover:to-[#F25000] active:scale-95 disabled:cursor-not-allowed disabled:opacity-45 touch-manipulation sm:h-11 sm:w-11"
             >
               {isPlaying ? (
                 <Pause className="h-[18px] w-[18px] fill-current" />
@@ -654,7 +729,7 @@ export const StudioPlayerDeck: React.FC = () => {
               onClick={playNext}
               aria-label="Next track"
               title="Next track"
-              className="flex h-10 w-10 cursor-pointer items-center justify-center rounded-full border border-white/[0.08] bg-[#17171B] text-white/85 transition hover:border-white/25 hover:bg-[#222228] hover:text-white active:scale-95 disabled:cursor-not-allowed disabled:opacity-40 sm:h-9 sm:w-9"
+              className="liquid-glass-btn flex h-10 w-10 cursor-pointer items-center justify-center rounded-full border border-white/[0.08] bg-[#17171B] text-white/85 transition hover:border-white/25 hover:bg-[#222228] hover:text-white active:scale-95 disabled:cursor-not-allowed disabled:opacity-40 touch-manipulation sm:h-9 sm:w-9"
             >
               <SkipForward className="h-4 w-4 fill-current" />
             </button>
@@ -665,7 +740,7 @@ export const StudioPlayerDeck: React.FC = () => {
             type="button"
             onClick={cycleRepeat}
             aria-label={`Repeat mode mobile: ${repeatMode}`}
-            className={`relative flex h-10 w-10 cursor-pointer items-center justify-center rounded-full border transition active:scale-95 sm:hidden ${
+            className={`liquid-glass-btn relative flex h-10 w-10 cursor-pointer items-center justify-center rounded-full border transition active:scale-95 touch-manipulation sm:hidden ${
               repeatMode !== 'off'
                 ? 'border-[#FF5D0A]/60 bg-[#FF5D0A]/18 text-[#FF7D36]'
                 : 'border-white/[0.08] bg-[#16161A] text-white/60 hover:text-white'
@@ -682,7 +757,7 @@ export const StudioPlayerDeck: React.FC = () => {
           </button>
         </div>
 
-        {/* Right: Hardware Volume Fader (Desktop lg+ ONLY) + FX Rack Drawer Toggle */}
+        {/* Right: Hardware Volume Fader (Desktop lg+) + Up Next Queue + FX Rack Drawer Toggle */}
         <div className="flex items-center justify-center gap-2 sm:justify-end">
           <div className="hidden items-center gap-1.5 rounded-full border border-white/[0.07] bg-[#141418] px-2.5 py-1.5 lg:flex">
             <button
@@ -714,10 +789,31 @@ export const StudioPlayerDeck: React.FC = () => {
 
           <button
             type="button"
+            onClick={() => setQueueDrawerOpen(!queueDrawerOpen)}
+            aria-expanded={queueDrawerOpen}
+            aria-label={t('queue.title')}
+            title={t('queue.title')}
+            className={`liquid-glass-btn inline-flex h-9 shrink-0 cursor-pointer items-center gap-1.5 rounded-full border px-3.5 text-[11px] font-semibold transition active:scale-95 touch-manipulation sm:px-3 ${
+              queueDrawerOpen
+                ? 'border-[#FF5D0A]/55 bg-[#FF5D0A]/16 text-[#FF8C42]'
+                : 'border-white/[0.08] bg-[#16161A] text-white/70 hover:border-white/20 hover:text-white'
+            }`}
+          >
+            <ListMusic className="h-3.5 w-3.5" />
+            <span>{t('deck.queue')}</span>
+            {upNextQueue.length > 0 && (
+              <span className="rounded-full bg-[#FF5D0A] px-1.5 py-[1px] text-[9.5px] font-bold tabular-nums text-white">
+                {upNextQueue.length}
+              </span>
+            )}
+          </button>
+
+          <button
+            type="button"
             onClick={() => setFxOpen((prev) => !prev)}
             aria-expanded={fxOpen}
             title={fxOpen ? 'Collapse Hardware FX Rack' : 'Expand Hardware FX Rack'}
-            className={`inline-flex h-9 shrink-0 cursor-pointer items-center gap-1.5 rounded-full border px-4 text-[11px] font-semibold transition active:scale-95 sm:px-3 ${
+            className={`liquid-glass-btn inline-flex h-9 shrink-0 cursor-pointer items-center gap-1.5 rounded-full border px-4 text-[11px] font-semibold transition active:scale-95 touch-manipulation sm:px-3 ${
               fxOpen
                 ? 'border-[#FF5D0A]/55 bg-[#FF5D0A]/16 text-[#FF8C42]'
                 : 'border-white/[0.08] bg-[#16161A] text-white/65 hover:border-white/20 hover:text-white'
@@ -729,8 +825,11 @@ export const StudioPlayerDeck: React.FC = () => {
         </div>
       </div>
 
+      {/* Expandable Up Next Queue Drawer */}
+      <UpNextQueueDrawer open={queueDrawerOpen} onClose={() => setQueueDrawerOpen(false)} />
+
       {/* Row 5: Tactile Hardware FX Rack (Rotary Knobs + Presets + Crackle) */}
-      {fxOpen && (
+      {fxOpen && !queueDrawerOpen && (
         <div className="mt-2.5 shrink-0">
           <HardwareFxRack compact />
         </div>

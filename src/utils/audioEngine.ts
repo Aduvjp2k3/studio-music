@@ -177,8 +177,11 @@ class StudioDspAudioEngine {
   private analyserR: AnalyserNode | null = null;
   private noiseBuffer: AudioBuffer | null = null;
 
-  // Media element for real MP3/WAV/stream playback
-  private mediaEl: HTMLAudioElement | null = null;
+  // Unified HTMLVideoElement for both audio MP3/WAV and playable video music edits (MP4/WebM/MOV)
+  // routed into the exact same real-time Web Audio DSP chain!
+  private mediaEl: HTMLVideoElement | null = null;
+  private videoParkingHost: HTMLDivElement | null = null;
+  private activeVideoContainer: HTMLElement | null = null;
   private mediaSourceNode: MediaElementAudioSourceNode | null = null;
   private currentMediaSrc: string | null = null;
 
@@ -221,15 +224,43 @@ class StudioDspAudioEngine {
     this.wave.fill(128);
   }
 
-  private ensureMediaElement(): HTMLAudioElement | null {
-    if (typeof window === 'undefined') return null;
+  private ensureParkingHost(): HTMLDivElement | null {
+    if (typeof document === 'undefined' || !document.body) return null;
+    if (!this.videoParkingHost) {
+      const host = document.createElement('div');
+      host.setAttribute('data-your-music-media-host', 'true');
+      host.setAttribute('aria-hidden', 'true');
+      host.style.position = 'fixed';
+      host.style.width = '1px';
+      host.style.height = '1px';
+      host.style.opacity = '0';
+      host.style.pointerEvents = 'none';
+      host.style.overflow = 'hidden';
+      host.style.left = '-9999px';
+      host.style.top = '-9999px';
+      document.body.appendChild(host);
+      this.videoParkingHost = host;
+    }
+    return this.videoParkingHost;
+  }
+
+  private ensureMediaElement(): HTMLVideoElement | null {
+    if (typeof window === 'undefined' || typeof document === 'undefined') return null;
     if (!this.mediaEl) {
-      const el = new Audio();
+      const el = document.createElement('video');
       el.crossOrigin = 'anonymous';
       el.preload = 'auto';
+      el.playsInline = true;
+      el.setAttribute('playsinline', '');
+      el.setAttribute('webkit-playsinline', '');
+      el.controls = false;
+      el.disableRemotePlayback = false;
+      el.style.width = '100%';
+      el.style.height = '100%';
+      el.style.display = 'block';
 
       // Allow pitch shifting when speed changes (for authentic Slowed + Reverb!)
-      const pitchEl = el as HTMLAudioElement & {
+      const pitchEl = el as HTMLVideoElement & {
         preservesPitch?: boolean;
         mozPreservesPitch?: boolean;
         webkitPreservesPitch?: boolean;
@@ -260,9 +291,67 @@ class StudioDspAudioEngine {
         this.mediaErrorListeners.forEach((fn) => fn(failedId));
       });
 
+      const parking = this.ensureParkingHost();
+      if (parking) {
+        parking.appendChild(el);
+      }
+
       this.mediaEl = el;
     }
     return this.mediaEl;
+  }
+
+  public getMediaElement(): HTMLVideoElement | null {
+    return this.ensureMediaElement();
+  }
+
+  /**
+   * Reparents the live HTMLVideoElement into a visible Deck or Cinema Stage viewport
+   * without interrupting audio/video playback or Web Audio DSP processing.
+   */
+  public attachVideoContainer(
+    container: HTMLElement | null,
+    objectFit: 'contain' | 'cover' = 'contain',
+  ): void {
+    const el = this.ensureMediaElement();
+    if (!el) return;
+
+    const wasPlaying = this.isPlaying && !el.paused;
+
+    if (container) {
+      this.activeVideoContainer = container;
+      el.style.objectFit = objectFit;
+      el.style.width = '100%';
+      el.style.height = '100%';
+      if (el.parentElement !== container) {
+        container.appendChild(el);
+      }
+    } else if (!this.activeVideoContainer || !this.activeVideoContainer.isConnected) {
+      this.activeVideoContainer = null;
+      const parking = this.ensureParkingHost();
+      if (parking && el.parentElement !== parking) {
+        parking.appendChild(el);
+      }
+    }
+
+    if (wasPlaying && el.paused) {
+      void el.play().catch(() => {});
+    }
+  }
+
+  public detachVideoContainer(container: HTMLElement | null): void {
+    if (!container || this.activeVideoContainer !== container) return;
+    this.activeVideoContainer = null;
+    const el = this.mediaEl;
+    if (!el) return;
+    const wasPlaying = this.isPlaying && !el.paused;
+    const parking = this.ensureParkingHost();
+    if (parking && el.parentElement !== parking) {
+      parking.appendChild(el);
+    }
+    if (wasPlaying && el.paused) {
+      void el.play().catch(() => {});
+    }
   }
 
   private ensureContext(): boolean {
