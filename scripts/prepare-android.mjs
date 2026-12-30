@@ -1429,9 +1429,12 @@ import android.media.session.PlaybackState;
 import android.net.Uri;
 import android.net.wifi.WifiManager;
 import android.os.Build;
+import android.os.Handler;
 import android.os.IBinder;
+import android.os.Looper;
 import android.os.PowerManager;
 import java.io.File;
+import java.lang.ref.WeakReference;
 
 public class MediaPlaybackService extends Service {
     public static final String CHANNEL_ID = "your_music_playback";
@@ -1454,13 +1457,17 @@ public class MediaPlaybackService extends Service {
 
     private static volatile boolean playingActive = false;
     private static volatile boolean serviceRunning = false;
+    private static WeakReference<MediaPlaybackService> activeService = new WeakReference<>(null);
 
+    private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private MediaSession mediaSession;
     private PowerManager.WakeLock wakeLock;
     private WifiManager.WifiLock wifiLock;
     private Bitmap defaultArtwork;
     private String lastCoverUrl = "";
     private Bitmap lastCoverBitmap = null;
+    private volatile boolean foregroundStarted = false;
+    private String lastNotificationSignature = "";
 
     private String currentTitle = "YOUR MUSIC";
     private String currentArtist = "Personal Music Player";
@@ -1483,10 +1490,40 @@ public class MediaPlaybackService extends Service {
         return serviceRunning;
     }
 
+    public static boolean updateInPlace(
+        final String title,
+        final String artist,
+        final String album,
+        final String coverUrl,
+        final long durationMs,
+        final long positionMs,
+        final boolean isPlaying,
+        final float speed
+    ) {
+        final MediaPlaybackService svc = activeService.get();
+        if (svc == null || !serviceRunning || !svc.foregroundStarted) {
+            return false;
+        }
+        svc.mainHandler.post(() -> {
+            if (!serviceRunning) return;
+            if (title != null && !title.trim().isEmpty()) svc.currentTitle = title;
+            if (artist != null && !artist.trim().isEmpty()) svc.currentArtist = artist;
+            if (album != null && !album.trim().isEmpty()) svc.currentAlbum = album;
+            svc.currentCoverUrl = coverUrl != null ? coverUrl : "";
+            svc.currentDurationMs = durationMs;
+            svc.currentPositionMs = positionMs;
+            svc.currentIsPlaying = isPlaying;
+            svc.currentSpeed = speed;
+            svc.syncMediaSessionAndNotification();
+        });
+        return true;
+    }
+
     @Override
     public void onCreate() {
         super.onCreate();
         serviceRunning = true;
+        activeService = new WeakReference<>(this);
         createNotificationChannel();
         defaultArtwork = BitmapFactory.decodeResource(getResources(), R.mipmap.ic_launcher);
 
@@ -1632,7 +1669,6 @@ public class MediaPlaybackService extends Service {
 
     private void syncMediaSessionAndNotification() {
         playingActive = currentIsPlaying;
-        Bitmap artwork = resolveCoverBitmap(currentCoverUrl);
 
         if (wakeLock != null) {
             try {
@@ -1656,18 +1692,26 @@ public class MediaPlaybackService extends Service {
             }
         }
 
-        if (mediaSession != null) {
-            MediaMetadata.Builder meta = new MediaMetadata.Builder()
-                .putString(MediaMetadata.METADATA_KEY_TITLE, currentTitle)
-                .putString(MediaMetadata.METADATA_KEY_ARTIST, currentArtist)
-                .putString(MediaMetadata.METADATA_KEY_ALBUM, currentAlbum)
-                .putLong(MediaMetadata.METADATA_KEY_DURATION, Math.max(1000L, currentDurationMs));
+        String signature =
+            currentTitle + "|" + currentArtist + "|" + currentAlbum + "|"
+            + currentCoverUrl + "|" + currentDurationMs + "|" + currentIsPlaying;
+        boolean metadataOrStateChanged = !foregroundStarted || !signature.equals(lastNotificationSignature);
+        Bitmap artwork = metadataOrStateChanged ? resolveCoverBitmap(currentCoverUrl) : null;
 
-            if (artwork != null) {
-                meta.putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART, artwork);
-                meta.putBitmap(MediaMetadata.METADATA_KEY_ART, artwork);
+        if (mediaSession != null) {
+            if (metadataOrStateChanged) {
+                MediaMetadata.Builder meta = new MediaMetadata.Builder()
+                    .putString(MediaMetadata.METADATA_KEY_TITLE, currentTitle)
+                    .putString(MediaMetadata.METADATA_KEY_ARTIST, currentArtist)
+                    .putString(MediaMetadata.METADATA_KEY_ALBUM, currentAlbum)
+                    .putLong(MediaMetadata.METADATA_KEY_DURATION, Math.max(1000L, currentDurationMs));
+
+                if (artwork != null) {
+                    meta.putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART, artwork);
+                    meta.putBitmap(MediaMetadata.METADATA_KEY_ART, artwork);
+                }
+                mediaSession.setMetadata(meta.build());
             }
-            mediaSession.setMetadata(meta.build());
 
             long actions = PlaybackState.ACTION_PLAY
                 | PlaybackState.ACTION_PAUSE
@@ -1686,6 +1730,10 @@ public class MediaPlaybackService extends Service {
                 )
                 .build();
             mediaSession.setPlaybackState(state);
+        }
+
+        if (!metadataOrStateChanged) {
+            return;
         }
 
         Notification.Builder builder = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
@@ -1733,16 +1781,25 @@ public class MediaPlaybackService extends Service {
             .setStyle(mediaStyle);
 
         Notification notification = builder.build();
+        lastNotificationSignature = signature;
 
         try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                startForeground(
-                    NOTIFICATION_ID,
-                    notification,
-                    ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
-                );
+            if (!foregroundStarted || currentIsPlaying) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    startForeground(
+                        NOTIFICATION_ID,
+                        notification,
+                        ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
+                    );
+                } else {
+                    startForeground(NOTIFICATION_ID, notification);
+                }
+                foregroundStarted = true;
             } else {
-                startForeground(NOTIFICATION_ID, notification);
+                NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+                if (nm != null) {
+                    nm.notify(NOTIFICATION_ID, notification);
+                }
             }
         } catch (Exception ignored) {
             NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
@@ -1773,6 +1830,8 @@ public class MediaPlaybackService extends Service {
         }
         if (ACTION_STOP.equals(action)) {
             playingActive = false;
+            foregroundStarted = false;
+            lastNotificationSignature = "";
             stopForeground(true);
             stopSelf();
             return START_NOT_STICKY;
@@ -1816,6 +1875,9 @@ public class MediaPlaybackService extends Service {
     public void onDestroy() {
         playingActive = false;
         serviceRunning = false;
+        foregroundStarted = false;
+        lastNotificationSignature = "";
+        activeService.clear();
         if (wakeLock != null && wakeLock.isHeld()) {
             try {
                 wakeLock.release();
@@ -1901,10 +1963,10 @@ public class NativeMediaSessionPlugin extends Plugin {
     public void updateState(PluginCall call) {
         boolean playing = Boolean.TRUE.equals(call.getBoolean("isPlaying", false));
 
-        // Update playingActive SYNCHRONOUSLY before starting the foreground service or
-        // requesting permissions so MainActivity / BackgroundAwareWebView immediately keep
-        // playback alive across multitasking swipes and app switches.
+        // Update playingActive + WebView renderer priority SYNCHRONOUSLY so MainActivity
+        // and BackgroundAwareWebView never demote the audio renderer during app switches.
         MediaPlaybackService.setPlayingActive(playing);
+        MainActivity.applyPlaybackPriority(playing);
 
         sendUpdateToService(call, playing);
 
@@ -1939,20 +2001,44 @@ public class NativeMediaSessionPlugin extends Plugin {
                 call.resolve();
                 return;
             }
-            Intent intent = new Intent(getContext(), MediaPlaybackService.class);
-            intent.setAction(MediaPlaybackService.ACTION_UPDATE);
-            intent.putExtra(MediaPlaybackService.EXTRA_TITLE, call.getString("title", "YOUR MUSIC"));
-            intent.putExtra(MediaPlaybackService.EXTRA_ARTIST, call.getString("artist", "Personal Music Player"));
-            intent.putExtra(MediaPlaybackService.EXTRA_ALBUM, call.getString("album", "YOUR MUSIC"));
-            intent.putExtra(MediaPlaybackService.EXTRA_COVER_URL, call.getString("coverUrl", ""));
+            String title = call.getString("title", "YOUR MUSIC");
+            String artist = call.getString("artist", "Personal Music Player");
+            String album = call.getString("album", "YOUR MUSIC");
+            String coverUrl = call.getString("coverUrl", "");
             double durSec = call.getDouble("durationSec", 180.0);
             double posSec = call.getDouble("positionSec", 0.0);
             double rate = call.getDouble("playbackRate", 1.0);
 
-            intent.putExtra(MediaPlaybackService.EXTRA_DURATION_MS, Math.round(durSec * 1000.0));
-            intent.putExtra(MediaPlaybackService.EXTRA_POSITION_MS, Math.round(posSec * 1000.0));
+            long durationMs = Math.round(durSec * 1000.0);
+            long positionMs = Math.round(posSec * 1000.0);
+            float speed = (float) rate;
+
+            if (
+                MediaPlaybackService.updateInPlace(
+                    title,
+                    artist,
+                    album,
+                    coverUrl,
+                    durationMs,
+                    positionMs,
+                    playing,
+                    speed
+                )
+            ) {
+                call.resolve();
+                return;
+            }
+
+            Intent intent = new Intent(getContext(), MediaPlaybackService.class);
+            intent.setAction(MediaPlaybackService.ACTION_UPDATE);
+            intent.putExtra(MediaPlaybackService.EXTRA_TITLE, title);
+            intent.putExtra(MediaPlaybackService.EXTRA_ARTIST, artist);
+            intent.putExtra(MediaPlaybackService.EXTRA_ALBUM, album);
+            intent.putExtra(MediaPlaybackService.EXTRA_COVER_URL, coverUrl);
+            intent.putExtra(MediaPlaybackService.EXTRA_DURATION_MS, durationMs);
+            intent.putExtra(MediaPlaybackService.EXTRA_POSITION_MS, positionMs);
             intent.putExtra(MediaPlaybackService.EXTRA_IS_PLAYING, playing);
-            intent.putExtra(MediaPlaybackService.EXTRA_SPEED, (float) rate);
+            intent.putExtra(MediaPlaybackService.EXTRA_SPEED, speed);
 
             if (playing) {
                 ContextCompat.startForegroundService(getContext(), intent);
@@ -1968,6 +2054,7 @@ public class NativeMediaSessionPlugin extends Plugin {
     @PluginMethod
     public void stopService(PluginCall call) {
         MediaPlaybackService.setPlayingActive(false);
+        MainActivity.applyPlaybackPriority(false);
         MainActivity.syncWebViewVisibilityIfBackgrounded();
         try {
             Intent intent = new Intent(getContext(), MediaPlaybackService.class);
@@ -2002,20 +2089,35 @@ function patchBackgroundAwareWebView() {
   const webViewJava = `package com.aduvjp2k3.yourmusic;
 
 import android.content.Context;
+import android.os.Build;
 import android.util.AttributeSet;
 import android.view.View;
+import android.webkit.WebView;
 import com.getcapacitor.CapacitorWebView;
 
 /**
  * Custom CapacitorWebView that keeps Chromium's audio/video/WebAudio pipeline awake
- * when the user swipes to multitasking, returns to the home screen, or switches to
- * another app while music is actively playing in MediaPlaybackService.
+ * at full renderer priority when the user swipes to multitasking, returns to the home
+ * screen, or switches to another app while music is actively playing.
  */
 public class BackgroundAwareWebView extends CapacitorWebView {
     private int realWindowVisibility = View.VISIBLE;
+    private int realViewVisibility = View.VISIBLE;
 
     public BackgroundAwareWebView(Context context, AttributeSet attrs) {
         super(context, attrs);
+    }
+
+    public void applyPlaybackRendererPriority(boolean playing) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            try {
+                // Keep Chromium renderer at RENDERER_PRIORITY_IMPORTANT even when the Activity
+                // is hidden/stopped (waivedWhenNotVisible = false) so Android never demotes or
+                // stutters the Web Audio thread during multitasking swipes or app switches.
+                setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, !playing);
+            } catch (Exception ignored) {
+            }
+        }
     }
 
     @Override
@@ -2029,6 +2131,16 @@ public class BackgroundAwareWebView extends CapacitorWebView {
     }
 
     @Override
+    protected void onVisibilityChanged(View changedView, int visibility) {
+        realViewVisibility = visibility;
+        if (visibility != View.VISIBLE && MediaPlaybackService.isPlayingActive()) {
+            super.onVisibilityChanged(changedView, View.VISIBLE);
+            return;
+        }
+        super.onVisibilityChanged(changedView, visibility);
+    }
+
+    @Override
     public void onPause() {
         if (MediaPlaybackService.isPlayingActive()) {
             return;
@@ -2037,8 +2149,15 @@ public class BackgroundAwareWebView extends CapacitorWebView {
     }
 
     public void syncRealVisibilityIfIdle() {
-        if (!MediaPlaybackService.isPlayingActive() && realWindowVisibility != View.VISIBLE) {
-            super.onWindowVisibilityChanged(realWindowVisibility);
+        boolean playing = MediaPlaybackService.isPlayingActive();
+        applyPlaybackRendererPriority(playing);
+        if (!playing) {
+            if (realViewVisibility != View.VISIBLE) {
+                super.onVisibilityChanged(this, realViewVisibility);
+            }
+            if (realWindowVisibility != View.VISIBLE) {
+                super.onWindowVisibilityChanged(realWindowVisibility);
+            }
         }
     }
 }
@@ -2099,6 +2218,19 @@ public class MainActivity extends BridgeActivity {
         blackThemeActive = isBlack;
     }
 
+    public static void applyPlaybackPriority(boolean playing) {
+        MainActivity act = activeActivity.get();
+        if (act == null) return;
+        act.runOnUiThread(() -> {
+            try {
+                if (act.bridge != null && act.bridge.getWebView() instanceof BackgroundAwareWebView) {
+                    ((BackgroundAwareWebView) act.bridge.getWebView()).applyPlaybackRendererPriority(playing);
+                }
+            } catch (Exception ignored) {
+            }
+        });
+    }
+
     public static void syncWebViewVisibilityIfBackgrounded() {
         MainActivity act = activeActivity.get();
         if (act == null) return;
@@ -2112,23 +2244,17 @@ public class MainActivity extends BridgeActivity {
         });
     }
 
-    private void keepWebViewAliveForPlayback() {
+    private void dispatchAppBackgroundState(boolean backgrounded) {
         try {
-            if (!MediaPlaybackService.isPlayingActive()) return;
             if (this.bridge == null) return;
             WebView webView = this.bridge.getWebView();
             if (webView == null) return;
-            webView.onResume();
-            webView.resumeTimers();
-            webView.postDelayed(() -> {
-                try {
-                    if (MediaPlaybackService.isPlayingActive() && this.bridge != null && this.bridge.getWebView() != null) {
-                        this.bridge.getWebView().onResume();
-                        this.bridge.getWebView().resumeTimers();
-                    }
-                } catch (Exception ignored) {
-                }
-            }, 140L);
+            webView.evaluateJavascript(
+                "window.dispatchEvent(new CustomEvent('yourmusic:appbackground',{detail:{backgrounded:"
+                    + (backgrounded ? "true" : "false")
+                    + "}}));",
+                null
+            );
         } catch (Exception ignored) {
         }
     }
@@ -2138,6 +2264,11 @@ public class MainActivity extends BridgeActivity {
             if (getBridge() != null && getBridge().getWebView() != null) {
                 WebView webView = getBridge().getWebView();
                 webView.getSettings().setMediaPlaybackRequiresUserGesture(false);
+                if (webView instanceof BackgroundAwareWebView) {
+                    ((BackgroundAwareWebView) webView).applyPlaybackRendererPriority(
+                        MediaPlaybackService.isPlayingActive()
+                    );
+                }
             }
         } catch (Exception ignored) {
         }
@@ -2181,10 +2312,6 @@ public class MainActivity extends BridgeActivity {
                     lp.preferredRefreshRate = bestMode.getRefreshRate();
                     window.setAttributes(lp);
                 }
-            }
-
-            if (getBridge() != null && getBridge().getWebView() != null) {
-                getBridge().getWebView().setLayerType(View.LAYER_TYPE_HARDWARE, null);
             }
         } catch (Exception ignored) {
         }
@@ -2258,25 +2385,31 @@ public class MainActivity extends BridgeActivity {
         applySystemBarAppearance();
         unlockMaxRefreshRate();
         configureBackgroundAudioWebView();
+        dispatchAppBackgroundState(false);
     }
 
     @Override
     public void onPause() {
+        dispatchAppBackgroundState(true);
+        if (MediaPlaybackService.isPlayingActive() && this.bridge != null && this.bridge.getWebView() instanceof BackgroundAwareWebView) {
+            ((BackgroundAwareWebView) this.bridge.getWebView()).applyPlaybackRendererPriority(true);
+        }
         super.onPause();
-        keepWebViewAliveForPlayback();
     }
 
     @Override
     public void onStop() {
+        if (MediaPlaybackService.isPlayingActive() && this.bridge != null && this.bridge.getWebView() instanceof BackgroundAwareWebView) {
+            ((BackgroundAwareWebView) this.bridge.getWebView()).applyPlaybackRendererPriority(true);
+        }
         super.onStop();
-        keepWebViewAliveForPlayback();
     }
 }
 `;
 
   fs.writeFileSync(activityPath, javaSource, 'utf8');
   console.log(
-    '[prepare-android] Patched MainActivity.java (BackgroundAwareWebView + mediaPlaybackRequiresUserGesture=false + onPause/onStop keep-alive + plugins + WindowInsets)',
+    '[prepare-android] Patched MainActivity.java (BackgroundAwareWebView + pinned renderer priority + zero-glitch background transitions + plugins + WindowInsets)',
   );
 }
 

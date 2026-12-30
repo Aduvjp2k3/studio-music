@@ -1,8 +1,11 @@
 import type { DspSettings, RealtimeAudioMetrics, StudioTrack } from '../types/studio';
 import { DSP_PRESETS } from '../data/mockData';
 import {
+  getUiTickIntervalMs,
+  getWaveShaperOversample,
   selectMediaElementKind,
   shouldAutoResumeBackgroundPause,
+  shouldBypassReverbConvolver,
   shouldResumeAudioContextOnStateChange,
 } from './backgroundPlaybackGuard';
 
@@ -202,6 +205,9 @@ class StudioDspAudioEngine {
   private bgResumeRetries = 0;
   private bgGuardTimers: number[] = [];
   private lifecycleGuardsBound = false;
+  private appBackgrounded = false;
+  private convolverConnected = false;
+  private lastShaperWarmthKey = -1;
 
   // Playback state
   private mode: 'demo' | 'media' = 'demo';
@@ -299,6 +305,31 @@ class StudioDspAudioEngine {
 
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'hidden') {
+        if (!this.appBackgrounded) {
+          this.appBackgrounded = true;
+          if (this.isPlaying) this.startUiTimer();
+        }
+        onBackgroundShift();
+      } else {
+        if (this.appBackgrounded) {
+          this.appBackgrounded = false;
+          if (this.isPlaying) this.startUiTimer();
+        }
+        if (this.isPlaying && !this.intentionalPause) {
+          this.bgResumeRetries = 0;
+          this.keepPlaybackAliveInBackground();
+        }
+      }
+    });
+
+    window.addEventListener('yourmusic:appbackground', (evt: Event) => {
+      const detail = (evt as CustomEvent<{ backgrounded?: boolean }>).detail;
+      const nextBg = Boolean(detail?.backgrounded);
+      if (this.appBackgrounded !== nextBg) {
+        this.appBackgrounded = nextBg;
+        if (this.isPlaying) this.startUiTimer();
+      }
+      if (nextBg) {
         onBackgroundShift();
       } else if (this.isPlaying && !this.intentionalPause) {
         this.bgResumeRetries = 0;
@@ -521,7 +552,14 @@ class StudioDspAudioEngine {
       if (!AudioCtx) return false;
 
       if (!this.ctx) {
-        const ctx = new AudioCtx();
+        // Request 'playback' latencyHint so Android AAudio/OpenSL allocates a generous
+        // glitch-free output buffer that survives 120Hz multitasking/app-switch CPU spikes.
+        let ctx: AudioContext;
+        try {
+          ctx = new AudioCtx({ latencyHint: 'playback' });
+        } catch {
+          ctx = new AudioCtx();
+        }
         this.ctx = ctx;
 
         this.inputBus = ctx.createGain();
@@ -547,13 +585,14 @@ class StudioDspAudioEngine {
         this.warmthFilter.Q.value = 0.65;
 
         this.tapeShaper = ctx.createWaveShaper();
-        this.tapeShaper.oversample = '2x';
+        this.tapeShaper.oversample = getWaveShaperOversample(this.dsp.warmth);
 
-        // Dry / Convolver Studio Reverb parallel bus
+        // Dry / Convolver Studio Reverb parallel bus (convolver wired on demand in applyDspToNodes)
         this.dryGain = ctx.createGain();
         this.wetGain = ctx.createGain();
         this.convolver = ctx.createConvolver();
         this.convolver.buffer = createStudioReverbImpulse(ctx, 2.4, 2.65);
+        this.convolverConnected = false;
 
         // Volume Boost stage (100%..300%) -> Brickwall anti-clip limiter -> Master Gain
         this.boostGain = ctx.createGain();
@@ -591,9 +630,6 @@ class StudioDspAudioEngine {
         this.warmthFilter.connect(this.tapeShaper);
 
         this.tapeShaper.connect(this.dryGain);
-        this.tapeShaper.connect(this.convolver);
-        this.convolver.connect(this.wetGain);
-
         this.dryGain.connect(this.boostGain);
         this.wetGain.connect(this.boostGain);
 
@@ -701,19 +737,40 @@ class StudioDspAudioEngine {
     if (this.highFilter) {
       this.highFilter.gain.setTargetAtTime(this.dsp.high, now, 0.025);
     }
+    const w = Math.max(0, Math.min(1, this.dsp.warmth));
     if (this.warmthFilter) {
       // Exponential sweep: 20kHz (crisp) -> 2.4kHz (warm vintage tape)
-      const w = Math.max(0, Math.min(1, this.dsp.warmth));
       const cutoff = 20000 * Math.pow(2400 / 20000, w);
       this.warmthFilter.frequency.setTargetAtTime(cutoff, now, 0.03);
     }
     if (this.tapeShaper) {
-      this.tapeShaper.curve = createTapeWaveShaperCurve(this.dsp.warmth);
+      const warmthKey = Math.round(w * 100);
+      if (warmthKey !== this.lastShaperWarmthKey) {
+        this.tapeShaper.curve = createTapeWaveShaperCurve(w);
+        this.lastShaperWarmthKey = warmthKey;
+      }
+      this.tapeShaper.oversample = getWaveShaperOversample(w);
     }
     if (this.dryGain && this.wetGain) {
       const r = Math.max(0, Math.min(1, this.dsp.reverb));
-      this.dryGain.gain.setTargetAtTime(1 - r * 0.42, now, 0.03);
-      this.wetGain.gain.setTargetAtTime(r * 0.92, now, 0.03);
+      const bypassReverb = shouldBypassReverbConvolver(r);
+      if (this.tapeShaper && this.convolver) {
+        if (bypassReverb && this.convolverConnected) {
+          try {
+            this.tapeShaper.disconnect(this.convolver);
+            this.convolver.disconnect(this.wetGain);
+          } catch {
+            // Ignore disconnect errors if node already detached
+          }
+          this.convolverConnected = false;
+        } else if (!bypassReverb && !this.convolverConnected) {
+          this.tapeShaper.connect(this.convolver);
+          this.convolver.connect(this.wetGain);
+          this.convolverConnected = true;
+        }
+      }
+      this.dryGain.gain.setTargetAtTime(bypassReverb ? 1 : 1 - r * 0.42, now, 0.03);
+      this.wetGain.gain.setTargetAtTime(bypassReverb ? 0 : r * 0.92, now, 0.03);
     }
     if (this.boostGain) {
       const boostFactor = Math.max(1.0, Math.min(3.0, (this.dsp.boost || 100) / 100));
@@ -950,15 +1007,13 @@ class StudioDspAudioEngine {
     }
   }
 
-  private startLoops(): void {
-    this.stopLoops();
-    this.lastTickMs = performance.now();
-
-    if (this.mode === 'demo' && this.ctx) {
-      this.nextStepTime = this.ctx.currentTime + 0.04;
-      this.schedulerTimer = window.setInterval(() => this.runDemoScheduler(), 42);
+  private startUiTimer(): void {
+    if (this.uiTimer !== null) {
+      window.clearInterval(this.uiTimer);
+      this.uiTimer = null;
     }
 
+    const tickMs = getUiTickIntervalMs(this.appBackgrounded);
     this.uiTimer = window.setInterval(() => {
       if (!this.isPlaying) return;
 
@@ -989,7 +1044,19 @@ class StudioDspAudioEngine {
       }
 
       this.emitState();
-    }, 80);
+    }, tickMs);
+  }
+
+  private startLoops(): void {
+    this.stopLoops();
+    this.lastTickMs = performance.now();
+
+    if (this.mode === 'demo' && this.ctx) {
+      this.nextStepTime = this.ctx.currentTime + 0.04;
+      this.schedulerTimer = window.setInterval(() => this.runDemoScheduler(), 42);
+    }
+
+    this.startUiTimer();
   }
 
   private stopLoops(): void {

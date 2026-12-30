@@ -63,6 +63,7 @@ import {
   toggleTrackInPlaylistRecord,
 } from '../utils/libraryEngine';
 import { audioEngine, type StudioDspAudioEngine } from '../utils/audioEngine';
+import { shouldSyncNativeMediaState } from '../utils/backgroundPlaybackGuard';
 import {
   deleteLocalVaultTrack,
   getAllLocalVaultTracks,
@@ -792,6 +793,8 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const lastMediaPosSyncRef = useRef<number>(0);
   const lastNativeMediaSyncRef = useRef<number>(0);
   const lastNativePlayingRef = useRef<boolean | null>(null);
+  const lastNativeTrackIdRef = useRef<string | null>(null);
+  const lastNativeSpeedRef = useRef<number | null>(null);
   const tracksRef = useRef<StudioTrack[]>(tracks);
   const currentTrackIdRef = useRef<string | null>(currentTrackId);
   const currentTrackRef = useRef<StudioTrack | null>(null);
@@ -1065,9 +1068,21 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         }
       }
 
-      const playStateChanged = snap.isPlaying !== lastNativePlayingRef.current;
-      if (playStateChanged || !snap.isPlaying || now - lastNativeMediaSyncRef.current >= 1200) {
+      if (
+        shouldSyncNativeMediaState({
+          trackId: activeTrack.id,
+          lastTrackId: lastNativeTrackIdRef.current,
+          isPlaying: snap.isPlaying,
+          lastIsPlaying: lastNativePlayingRef.current,
+          playbackRate,
+          lastPlaybackRate: lastNativeSpeedRef.current,
+          nowMs: now,
+          lastSyncMs: lastNativeMediaSyncRef.current,
+        })
+      ) {
+        lastNativeTrackIdRef.current = activeTrack.id;
         lastNativePlayingRef.current = snap.isPlaying;
+        lastNativeSpeedRef.current = playbackRate;
         lastNativeMediaSyncRef.current = now;
         void updateNativeMediaState({
           title: activeTrack.title,
@@ -1439,11 +1454,18 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   // Native Android ForegroundService + System Dynamic Island / Lock Screen MediaSession sync
   useEffect(() => {
     if (!currentTrack) {
+      lastNativeTrackIdRef.current = null;
+      lastNativePlayingRef.current = null;
+      lastNativeSpeedRef.current = null;
       void stopNativeMediaService();
       return;
     }
 
     const snap = audioEngine.getSnapshot();
+    const playbackRate = Math.max(0.55, Math.min(1.45, dsp.speed));
+    lastNativeTrackIdRef.current = currentTrack.id;
+    lastNativePlayingRef.current = isPlaying;
+    lastNativeSpeedRef.current = playbackRate;
     lastNativeMediaSyncRef.current = performance.now();
 
     void updateNativeMediaState({
@@ -1459,7 +1481,7 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       ),
       positionSec: Math.max(0, Number.isFinite(snap.currentTime) ? snap.currentTime : 0),
       isPlaying,
-      playbackRate: Math.max(0.55, Math.min(1.45, dsp.speed)),
+      playbackRate,
     });
   }, [currentTrack, isPlaying, dsp.speed]);
 

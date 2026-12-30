@@ -1,9 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  getUiTickIntervalMs,
+  getWaveShaperOversample,
   selectMediaElementKind,
   shouldAutoResumeBackgroundPause,
+  shouldBypassReverbConvolver,
   shouldResumeAudioContextOnStateChange,
+  shouldSyncNativeMediaState,
 } from './backgroundPlaybackGuard';
 
 test('selectMediaElementKind routes audio tracks to <audio>, video edits to <video>, and empty URLs to demo', () => {
@@ -148,5 +152,72 @@ test('shouldResumeAudioContextOnStateChange resumes suspended or interrupted con
       contextState: 'running',
     }),
     false,
+  );
+});
+
+test('DSP bypass, oversampling, native media sync throttling, and background tick cadence helpers', () => {
+  assert.equal(shouldBypassReverbConvolver(0), true);
+  assert.equal(shouldBypassReverbConvolver(0.004), true);
+  assert.equal(shouldBypassReverbConvolver(0.14), false);
+
+  assert.equal(getWaveShaperOversample(0.16), 'none');
+  assert.equal(getWaveShaperOversample(0.25), 'none');
+  assert.equal(getWaveShaperOversample(0.5), '2x');
+
+  assert.equal(getUiTickIntervalMs(false), 80);
+  assert.equal(getUiTickIntervalMs(true), 1000);
+
+  // Sync immediately on play/pause or track or speed change, but throttle steady playing ticks to 15s
+  assert.equal(
+    shouldSyncNativeMediaState({
+      trackId: 't1',
+      lastTrackId: 't1',
+      isPlaying: true,
+      lastIsPlaying: true,
+      playbackRate: 1,
+      lastPlaybackRate: 1,
+      nowMs: 5000,
+      lastSyncMs: 2000,
+    }),
+    false,
+  );
+  assert.equal(
+    shouldSyncNativeMediaState({
+      trackId: 't1',
+      lastTrackId: 't1',
+      isPlaying: true,
+      lastIsPlaying: true,
+      playbackRate: 1,
+      lastPlaybackRate: 1,
+      nowMs: 17500,
+      lastSyncMs: 2000,
+    }),
+    true,
+  );
+  assert.equal(
+    shouldSyncNativeMediaState({
+      trackId: 't1',
+      lastTrackId: 't1',
+      isPlaying: false,
+      lastIsPlaying: true,
+      playbackRate: 1,
+      lastPlaybackRate: 1,
+      nowMs: 2100,
+      lastSyncMs: 2000,
+    }),
+    true,
+  );
+  assert.equal(
+    shouldSyncNativeMediaState({
+      trackId: 't2',
+      lastTrackId: 't1',
+      isPlaying: true,
+      lastIsPlaying: true,
+      playbackRate: 1,
+      lastPlaybackRate: 1,
+      nowMs: 2100,
+      lastSyncMs: 2000,
+    }),
+    true,
   );
 });

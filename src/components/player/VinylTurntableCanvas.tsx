@@ -1120,8 +1120,10 @@ export const VinylTurntableCanvas: React.FC<VinylTurntableCanvasProps> = ({
       rafId = window.requestAnimationFrame(renderFrame);
     };
 
+    let appBackgrounded = false;
+
     const startLoop = () => {
-      if (document.hidden) return;
+      if (document.hidden || appBackgrounded) return;
       idleSettleFrames = 0;
       if (isLoopRunning) return;
       isLoopRunning = true;
@@ -1132,7 +1134,17 @@ export const VinylTurntableCanvas: React.FC<VinylTurntableCanvasProps> = ({
     wakeLoopRef.current = startLoop;
 
     const handleVisibilityChange = () => {
-      if (document.hidden) {
+      if (document.hidden || appBackgrounded) {
+        stopLoop();
+      } else {
+        startLoop();
+      }
+    };
+
+    const handleAppBackground = (evt: Event) => {
+      const detail = (evt as CustomEvent<{ backgrounded?: boolean }>).detail;
+      appBackgrounded = Boolean(detail?.backgrounded);
+      if (appBackgrounded) {
         stopLoop();
       } else {
         startLoop();
@@ -1140,6 +1152,7 @@ export const VinylTurntableCanvas: React.FC<VinylTurntableCanvasProps> = ({
     };
 
     document.addEventListener('visibilitychange', handleVisibilityChange);
+    window.addEventListener('yourmusic:appbackground', handleAppBackground);
     // Wake briefly on track seeks while paused so tonearm glides to the new groove
     const unsubAudio = audioEngine.subscribe(() => {
       startLoop();
@@ -1149,6 +1162,7 @@ export const VinylTurntableCanvas: React.FC<VinylTurntableCanvasProps> = ({
     return () => {
       stopLoop();
       document.removeEventListener('visibilitychange', handleVisibilityChange);
+      window.removeEventListener('yourmusic:appbackground', handleAppBackground);
       unsubAudio();
       ro.disconnect();
       wakeLoopRef.current = () => {};

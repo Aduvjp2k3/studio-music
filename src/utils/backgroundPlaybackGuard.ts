@@ -20,6 +20,18 @@ export interface AudioContextResumeInput {
   contextState: string;
 }
 
+export interface NativeMediaSyncDecisionInput {
+  trackId: string | null;
+  lastTrackId: string | null;
+  isPlaying: boolean;
+  lastIsPlaying: boolean | null;
+  playbackRate: number;
+  lastPlaybackRate: number | null;
+  nowMs: number;
+  lastSyncMs: number;
+  periodicSyncIntervalMs?: number;
+}
+
 /**
  * Selects the optimal HTML media element for a track.
  * Audio-only tracks MUST use HTMLAudioElement (<audio>) rather than HTMLVideoElement (<video>)
@@ -71,4 +83,46 @@ export function shouldResumeAudioContextOnStateChange(
 ): boolean {
   if (!input.isPlaying || input.intentionalPause) return false;
   return input.contextState === 'suspended' || input.contextState === 'interrupted';
+}
+
+/**
+ * Bypass stereo FFT convolution when reverb is effectively zero to keep mobile audio
+ * render-thread CPU overhead minimal during multitasking transitions.
+ */
+export function shouldBypassReverbConvolver(reverb: number): boolean {
+  return !Number.isFinite(reverb) || reverb <= 0.005;
+}
+
+/**
+ * Only enable 2x WaveShaper oversampling when noticeable tape saturation is dialed in.
+ */
+export function getWaveShaperOversample(warmth: number): OverSampleType {
+  return Number.isFinite(warmth) && warmth > 0.25 ? '2x' : 'none';
+}
+
+/**
+ * Avoid hammering Android's foreground MediaPlaybackService with bridge IPC every second;
+ * Android's MediaSession extrapolates playback position smoothly from position + speed,
+ * so only sync immediately on state/track/speed changes or periodic drift checks (15s).
+ */
+export function shouldSyncNativeMediaState(input: NativeMediaSyncDecisionInput): boolean {
+  const intervalMs = input.periodicSyncIntervalMs ?? 15000;
+  if (input.trackId !== input.lastTrackId) return true;
+  if (input.isPlaying !== input.lastIsPlaying) return true;
+  if (
+    input.lastPlaybackRate === null ||
+    Math.abs(input.playbackRate - input.lastPlaybackRate) > 0.005
+  ) {
+    return true;
+  }
+  if (!input.isPlaying) return false;
+  return input.nowMs - input.lastSyncMs >= intervalMs;
+}
+
+/**
+ * Reduce React UI progress-tick emission rate while the Android Activity is backgrounded
+ * so main-thread renders never compete with multitasking gestures or audio playback.
+ */
+export function getUiTickIntervalMs(isBackgrounded: boolean): number {
+  return isBackgrounded ? 1000 : 80;
 }
